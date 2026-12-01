@@ -90,7 +90,7 @@
 		}).open();
 		if ((window as any).daum?.Postcode) return open();
 		const sc = document.createElement('script');
-		sc.src = 'https://t1.daumcdn.net/mapjsapi/bundle/postcode/prod/postcode.v2.js';
+		sc.src = 'https://t1.kakaocdn.net/mapjsapi/bundle/postcode/prod/postcode.v2.js';
 		sc.onload = open;
 		sc.onerror = () => (err = '주소 검색 서비스에 연결할 수 없습니다. 직접 입력해 주세요. (인터넷 연결이 필요합니다)');
 		document.head.appendChild(sc);
