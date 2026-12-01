@@ -63,8 +63,12 @@ static/   로고·아이콘 등 정적 파일
 
 [Releases](https://github.com/byraju-hub/ch-manage/releases)에서 `ch-manage-vX.Y.Z.zip` 을 받아 압축을 풀고, 안의 내용을 호스팅 사이트 폴더에 올린 뒤 `/install/` 을 열면 됩니다. 자세한 순서는 zip 안의 `설치가이드.pdf` ([소스](docs/install-guide.html), [PDF](docs/설치가이드.pdf)) 를 보세요.
 
+**먼저 통합 로그인 [raju-auth](https://github.com/byraju-hub/raju-auth) 를 같은 데이터베이스에 설치해야 합니다** (사이트의 `/auth` 폴더, 방법은 raju-auth 의 README).
+
+**0.1.x 에서 올릴 때:** 교적에서 백업 → raju-auth 를 설치하며 "교적 계정으로 시작" 선택(아이디·비밀번호가 그대로 옮겨집니다) → 교적 파일 덮어쓰기 → `/install/` 한 번 열기. 재정·부서 관리를 함께 쓰면 그 프로그램도 raju-auth 를 쓰는 버전으로 올립니다.
+
 1. 사이트 폴더(예: `www/cm`)에 zip 안의 내용을 모두 올립니다. (직접 만들 때는 `build/`와 `server/`의 내용)
-2. 브라우저로 `https://내도메인/cm/install/` 을 열고 안내를 따릅니다. (환경 점검 → 데이터베이스 → 교회 정보 → 관리자 계정)
+2. 브라우저로 `https://내도메인/cm/install/` 을 열고 안내를 따릅니다. (환경 점검 → 데이터베이스 → 교회 정보 → 통합 로그인 연결)
 3. 새 버전으로 바꿀 때는 파일을 덮어쓴 뒤 `/install/` 을 한 번 열면, 화면 파일의 폴더 주소를 마무리하고 데이터베이스 변경이 있으면 함께 적용합니다. (설정과 자료는 그대로 남습니다.)
 
 서버 요구사항: PHP 8.1 이상 (8.4에서 확인, `pdo_mysql`·`mbstring` 필요, `gd`·`curl` 권장), MariaDB 10.x / MySQL, Apache mod_rewrite.

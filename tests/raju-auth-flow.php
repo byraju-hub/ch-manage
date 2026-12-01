@@ -4,7 +4,7 @@
 // 필요한 것: raju-auth 저장소(기본 ../raju-auth, 또는 환경 변수 RAJU_AUTH_DIR), MariaDB,
 //            DB 접속 파일(환경 변수 AU_TEST_DB_CNF, 기본 ../raju-auth/tests/env/db.cnf 의 [client])
 // 하는 일:
-//   A. 업그레이드: 지금 버전(main) 교적을 설치해 계정을 만들고 → raju-auth 를 "교적 계정으로 시작"으로 설치 →
+//   A. 업그레이드: 예전 버전(v0.1.4) 교적을 설치해 계정을 만들고 → raju-auth 를 "교적 계정으로 시작"으로 설치 →
 //      새 교적 파일을 덮어쓰고 /install/ 을 열어 → 기존 아이디·비밀번호·등급 그대로 들어가는지
 //   B. 새로 설치: raju-auth → 교적 설치(통합 로그인 단계) → 최고관리자 입장 → 새 사람은 사용 허가 뒤 등급 대기 → 등급 지정
 declare(strict_types=1);
@@ -174,15 +174,17 @@ function install_cm_until_step4(Browser $I): void
 }
 
 // ================= A. 사용 중인 교회 업그레이드 =================
-echo "\nA. 업그레이드 (지금 버전 교적 → raju-auth → 새 교적)\n";
+// 업그레이드 전 판: raju-auth 로 바꾸기 전의 마지막 릴리스 (환경 변수 CM_OLD_REF 로 바꿀 수 있다)
+$OLD_REF = getenv('CM_OLD_REF') ?: 'v0.1.4';
+echo "\nA. 업그레이드 ($OLD_REF 교적 → raju-auth → 새 교적)\n";
 fresh_db();
 $old = $ENV . '/old';
 rrmdir($old);
 @mkdir($old, 0777, true);
-exec('git -C ' . escapeshellarg($CM) . ' archive --format=zip -o ' . escapeshellarg("$old/main.zip") . ' main server', $o, $rc);
+exec('git -C ' . escapeshellarg($CM) . ' archive --format=zip -o ' . escapeshellarg("$old/main.zip") . ' ' . escapeshellarg($OLD_REF) . ' server', $o, $rc);
 $zip = new ZipArchive();
 if ($rc === 0 && $zip->open("$old/main.zip") === true) { $zip->extractTo($old); $zip->close(); }
-ok($rc === 0 && is_dir("$old/server/api"), '지금 버전(main) 교적 파일 꺼내기');
+ok($rc === 0 && is_dir("$old/server/api"), '예전 버전 교적 파일 꺼내기');
 if (!is_dir("$old/server/api")) exit(1);
 rcopy($RA . '/server', "$WWW/auth");
 place_cm("$old/server");
@@ -190,12 +192,12 @@ place_cm("$old/server");
 $I = new Browser();
 install_cm_until_step4($I);
 $r = $I->submit('/cm/install/', '/cm/install/', ['act' => 'install', 'login' => 'pastor', 'aname' => '김목사', 'pw' => 'pastor-pass-1', 'pw2' => 'pastor-pass-1']);
-ok(str_contains($r['body'], '설치가 끝났어요'), '지금 버전 교적 설치 (최고관리자 pastor)', $r['body']);
+ok(str_contains($r['body'], '설치가 끝났어요'), '예전 버전 교적 설치 (최고관리자 pastor)', $r['body']);
 
 $P = new Browser();
 $P->me();
 $r = $P->api('POST', '/auth/login', ['loginId' => 'pastor', 'password' => 'pastor-pass-1']);
-ok(($r['j']['data']['user']['is_super'] ?? false) === true, '지금 버전에서 pastor 로그인', $r['raw']);
+ok(($r['j']['data']['user']['is_super'] ?? false) === true, '예전 버전에서 pastor 로그인', $r['raw']);
 $X = new Browser();
 $X->me();
 foreach ([['office', '이사무', 'office-pass-1'], ['leader1', '박인도', 'leader-pass-1'], ['waiting', '대기중', 'waiting-pass-1'], ['stopped', '정지됨', 'stopped-pass-1']] as [$lid, $nm, $pw]) {

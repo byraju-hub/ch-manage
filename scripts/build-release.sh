@@ -61,6 +61,9 @@ fi
 cat >"$STAGE/README.txt" <<EOF
 ch-manage v$VERSION - 교회 교적 관리 프로그램 (무료, AGPL-3.0)
 
+먼저: 통합 로그인 raju-auth 를 같은 데이터베이스에 설치해야 합니다. (https://github.com/byraju-hub/raju-auth)
+0.1.x 에서 올릴 때: 교적 백업 -> raju-auth 설치("교적 계정으로 시작") -> 파일 덮어쓰기 -> install/ 열기.
+
 1. 이 폴더 안의 모든 파일을 호스팅의 사이트 폴더(예: www 또는 www/church)에 올립니다.
 2. 브라우저에서 https://내주소/(폴더)/install/ 을 열어 안내를 따릅니다.
 3. 자세한 설명은 설치가이드.pdf 를 보세요.
