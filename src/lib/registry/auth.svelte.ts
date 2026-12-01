@@ -100,6 +100,8 @@ class Auth {
 		this.clear();
 		const u = new URL(url, location.href);
 		if (u.searchParams.has('return')) u.searchParams.set('return', location.pathname + location.search);
+		// 소개 페이지의 '데모 사이트 구경하기'(?demo=1)로 들어오면 통합 로그인에 체험 계정 안내를 보여 준다.
+		if (new URLSearchParams(location.search).get('demo') === '1') u.searchParams.set('demo', '1');
 		location.assign(u.toString());
 	}
 
