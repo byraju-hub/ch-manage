@@ -496,9 +496,9 @@ class Registry {
 		this.d.attendance[sundayIso][personId] = { present, reason };
 		this.save();
 	}
-	// 주일 오전예배 출석 명단: 재적 교인 중 소그룹에 속한 사람 + 소그룹이 없는 장년 ('출석' 화면 명단과 같음)
+	// 주일 오전예배 출석 명단(대시보드 출석률의 기준): 재적 교인 중 소그룹에 속한 사람 + 소그룹이 없는 장년·새가족
 	worshipRoster(): T.Person[] {
-		return this.d.people.filter((p) => { const s = this.summary(p); return s.memberCert && (!!s.smallGroup || s.cat2 === '장년'); });
+		return this.d.people.filter((p) => { const s = this.summary(p); return s.memberCert && (!!s.smallGroup || s.cat2 === '장년' || s.cat2 === '새가족'); });
 	}
 	// 주일 오전예배 전체 출석 인원: 직접 입력한 값, 없으면 명단에서 체크한 인원
 	worshipTotal(sundayIso: string, checked: number): number {

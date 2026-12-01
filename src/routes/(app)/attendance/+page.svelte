@@ -19,11 +19,29 @@
 	const dow = (iso: string) => (iso === WEEKS[WEEKS.length - 1] ? ' · 이번 주일' : '');
 
 	// 명단에 보일 교인구분 3단계: 기본은 예배출석·가끔출석만. 불출석·장기결석자도 체크하면 명단에 나옴
-	// 명단 대상은 2단계 장년·새가족. 3단계 체크 하나로 둘 다 함께 거름
-	const CAT2 = ['장년', '새가족'];
+	// 명단 대상은 2단계 장년·새가족·청년부 중 체크한 것 (기본은 장년·새가족). 3단계 체크는 고른 구분에 함께 적용
+	// 2단계 선택은 이 브라우저에 기억: 청년부 출석을 적는 교회가 들어올 때마다 다시 켜지 않도록
+	const CAT2 = ['장년', '새가족', '청년부'];
+	const CAT2_KEY = 'cm-att-cat2';
+	function savedCat2(): string[] {
+		try {
+			const v: unknown = JSON.parse(localStorage.getItem(CAT2_KEY) ?? 'null');
+			if (Array.isArray(v)) return CAT2.filter((c) => v.includes(c));
+		} catch { /* 저장된 선택이 없거나 읽을 수 없으면 기본값 */ }
+		return ['장년', '새가족'];
+	}
+	let shownL2 = $state<string[]>(savedCat2());
+	$effect(() => {
+		const v = JSON.stringify(shownL2);
+		try { localStorage.setItem(CAT2_KEY, v); } catch { /* 저장하지 못해도 화면은 그대로 */ }
+	});
 	const CAT3 = ['예배출석', '가끔출석', '불출석', '장기결석자'];
 	let shownCats = $state<string[]>(['예배출석', '가끔출석']);
-	const roster = $derived(registry.worshipRoster().map((p) => ({ p, s: registry.summary(p) })).filter(({ s }) => CAT2.includes(s.cat2)));
+	// 재적 교인 중 장년·새가족·청년부 모두 (소그룹이 없으면 맨 아래 '미지정')
+	const eligible = $derived(registry.d.people.map((p) => ({ p, s: registry.summary(p) }))
+		.filter(({ s }) => s.memberCert && CAT2.includes(s.cat2)));
+	const l2Count = $derived(Object.fromEntries(CAT2.map((c) => [c, eligible.filter(({ s }) => s.cat2 === c).length])));
+	const roster = $derived(eligible.filter(({ s }) => shownL2.includes(s.cat2)));
 	const catCount = $derived(Object.fromEntries(CAT3.map((c) => [c, roster.filter(({ s }) => s.cat3 === c).length])));
 
 	type Row = { p: ReturnType<typeof registry.person> & {}; s: ReturnType<typeof registry.summary>; group: string; community: string; first: boolean };
@@ -37,7 +55,7 @@
 				list.forEach((x, i) => out.push({ ...x, group: g.name, community: c.name, first: i === 0 }));
 			}
 		}
-		// 소그룹 미지정자: 소그룹이 없는 재적 장년·새가족
+		// 소그룹 미지정자: 소그룹이 없는 재적 장년·새가족·청년부
 		members.filter(({ s }) => !s.smallGroup).sort(byName)
 			.forEach((x, i) => out.push({ ...x, group: '미지정', community: '-', first: i === 0 }));
 		return out;
@@ -104,7 +122,11 @@
 	<span class="muted split-sum">({registry.t1} 체크 <b>{sumPresent}</b>명 / 그 외 <b>{others}</b>명){saved === undefined ? ' · 전체 인원은 명단 체크 인원 (직접 입력할 수 있어요)' : ''}</span>
 	{#if total < sumPresent}<span class="warn-sm">전체 인원이 명단 체크 인원보다 적습니다.</span>{/if}
 	<div class="cats">
-		<span class="cats-h">교인구분 <b>장년 · 새가족</b> ›</span>
+		<span class="cats-h">교인구분</span>
+		{#each CAT2 as c}
+			<label class="cat-ck" class:on={shownL2.includes(c)}><input type="checkbox" value={c} bind:group={shownL2} />{c}<small>{l2Count[c]}</small></label>
+		{/each}
+		<span class="cats-h" aria-hidden="true">›</span>
 		{#each CAT3 as c}
 			<label class="cat-ck" class:on={shownCats.includes(c)}><input type="checkbox" value={c} bind:group={shownCats} />{c}<small>{catCount[c]}</small></label>
 		{/each}

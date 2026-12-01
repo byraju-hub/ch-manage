@@ -33,16 +33,25 @@
 	const roster = $derived(registry.worshipRoster());
 	// 교육부서 출석: 교육부서에 속한 교인 중 그 주일 출석 (홈페이지 교육부서 보고서와 연동할 자리, 지금은 가상 샘플)
 	const eduList = $derived(members.filter(({ p }) => !!p.edu_dept));
+	// 출석 화면에서 직접 체크한 청년부·새가족은 그 주일의 '주일 오전'에 넣고, 교육부서에는 다시 더하지 않음
+	// base: 그 주일의 주일 오전 명단 인원, eb: 교육부서에서 위 사람들을 뺀 인원 (각 출석률의 기준)
 	const weekly = $derived(
-		WEEKS.map((date) => ({
-			date,
-			n: registry.worshipTotal(date, roster.filter((p) => registry.attended(p.id, date)).length),
-			e: eduList.filter(({ p }) => registry.attended(p.id, date)).length
-		}))
+		WEEKS.map((date) => {
+			const here = new Set(members.filter(({ p, s }) => (s.cat2 === '청년부' || s.cat2 === '새가족') && registry.attendanceMark(p.id, date)?.present).map(({ p }) => p.id));
+			const list = [...new Set([...roster.map((p) => p.id), ...here])];
+			const edu = eduList.filter(({ p }) => !here.has(p.id));
+			return {
+				date,
+				n: registry.worshipTotal(date, list.filter((id) => registry.attended(id, date)).length),
+				e: edu.filter(({ p }) => registry.attended(p.id, date)).length,
+				base: list.length,
+				eb: edu.length
+			};
+		})
 	);
 	const latest = $derived(weekly[weekly.length - 1]);
 	const prev = $derived(weekly[weekly.length - 2]);
-	const rate = $derived(roster.length ? Math.round((latest.n * 100) / roster.length) : 0);
+	const rate = $derived(latest.base ? Math.round((latest.n * 100) / latest.base) : 0);
 	const delta = $derived(latest.n - prev.n);
 
 	let view = $state<'chart' | 'table'>('chart');
@@ -298,8 +307,8 @@
 					{@const w = weekly[hover]}
 					<div class="tip" style="left:{((L + slot * hover + slot / 2) / W) * 100}%; top:{(yOf(w.n + w.e) / H) * 100}%">
 						{w.date} · 합계 {w.n + w.e}명
-						<small><i class="sw" style="background:{COL.n}"></i>주일 오전 {w.n}명 ({roster.length ? Math.round((w.n * 100) / roster.length) : 0}%)</small>
-						<small><i class="sw" style="background:{COL.e}"></i>교육부서 {w.e}명 ({eduList.length ? Math.round((w.e * 100) / eduList.length) : 0}%)</small>
+						<small><i class="sw" style="background:{COL.n}"></i>주일 오전 {w.n}명 ({w.base ? Math.round((w.n * 100) / w.base) : 0}%)</small>
+						<small><i class="sw" style="background:{COL.e}"></i>교육부서 {w.e}명 ({w.eb ? Math.round((w.e * 100) / w.eb) : 0}%)</small>
 					</div>
 				{/if}
 				<div class="chart-legend"><span><i class="sw" style="background:{COL.n}"></i>주일 오전예배</span><span><i class="sw" style="background:{COL.e}"></i>교육부서</span></div>
@@ -309,7 +318,7 @@
 				<thead><tr><th>주일</th><th>주일 오전</th><th>출석률</th><th>교육부서</th><th>출석률</th><th>합계</th></tr></thead>
 				<tbody>
 					{#each [...weekly].reverse() as w}
-						<tr><td>{w.date}</td><td>{w.n}명</td><td>{roster.length ? Math.round((w.n * 100) / roster.length) : 0}%</td><td>{w.e}명</td><td>{eduList.length ? Math.round((w.e * 100) / eduList.length) : 0}%</td><td><b>{w.n + w.e}명</b></td></tr>
+						<tr><td>{w.date}</td><td>{w.n}명</td><td>{w.base ? Math.round((w.n * 100) / w.base) : 0}%</td><td>{w.e}명</td><td>{w.eb ? Math.round((w.e * 100) / w.eb) : 0}%</td><td><b>{w.n + w.e}명</b></td></tr>
 					{/each}
 				</tbody>
 			</table>
