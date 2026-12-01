@@ -1,0 +1,592 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>교회 교적 · 재정 · 부서 관리 · 한 서버에서 연동해 쓰는 무료 프로그램</title>
+<meta name="description" content="교적 관리, 재정 관리, 부서 관리를 교회 서버 한 곳에 설치해 서로 연동해서 써요. 무료이고, 설치와 세팅도 무상으로 도와드려요. 기존 프로그램의 자료도 옮겨올 수 있어요." />
+<link rel="icon" type="image/png" sizes="32x32" href="../favicon-32.png" />
+<link rel="apple-touch-icon" href="../apple-touch-icon.png" />
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@500;600&display=swap" />
+<script>document.documentElement.classList.add('js')</script>
+<style>
+:root {
+	--bg: #ffffff; --ink: #1c1c1e; --ink-2: rgba(28, 28, 30, 0.74); --ink-3: rgba(28, 28, 30, 0.6);
+	--card: rgba(28, 28, 30, 0.04); --line: rgba(28, 28, 30, 0.1); --dark: #1c1c1e; --dark-2: #303030;
+	--ch: #1f5fe0; --ch-bg: #eaf1ff; --fm: #0a7d52; --fm-bg: #e6f5ee; --dp: #c8580c; --dp-bg: #fdefe3;
+	--w: 1040px; --m: clamp(16px, 4vw, 32px); --r: 16px;
+	--ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+	--sans: 'Pretendard Variable', Pretendard, 'Noto Sans KR', 'Malgun Gothic', 'Apple SD Gothic Neo', system-ui, sans-serif;
+	--serif: 'Noto Serif KR', 'Nanum Myeongjo', 'Batang', serif;
+	--chip: inset 0 1px 0 #fff, 0 0 0 0.5px rgba(0, 0, 0, 0.09), 0 1px 2px rgba(0, 0, 0, 0.05);
+	--float: 0 0 0 0.5px rgba(0, 0, 0, 0.08), 0 6px 18px -8px rgba(0, 0, 0, 0.16);
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; scroll-padding-top: 92px; scrollbar-color: #b9b9bd var(--bg); }
+body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--sans); font-size: 17px; line-height: 1.6; letter-spacing: -0.01em; word-break: keep-all; overflow-wrap: break-word; -webkit-font-smoothing: antialiased; }
+img { display: block; max-width: 100%; height: auto; }
+a { color: inherit; text-underline-offset: 0.2em; text-decoration-thickness: 0.07em; }
+button { font: inherit; color: inherit; cursor: pointer; }
+h1, h2, h3, p, ul, ol, dl, dd { margin: 0; padding: 0; }
+ul, ol { list-style: none; }
+h1, h2 { font-family: var(--serif); font-weight: 500; letter-spacing: -0.035em; line-height: 1.22; text-wrap: balance; }
+h3 { font-weight: 650; letter-spacing: -0.02em; line-height: 1.35; }
+p { text-wrap: pretty; }
+::selection { background: var(--ink); color: #fff; }
+:focus-visible { outline: 3px solid var(--ch); outline-offset: 3px; border-radius: 6px; }
+.dark :focus-visible { outline-color: #fff; }
+.wrap { width: min(100% - var(--m) * 2, var(--w)); margin-inline: auto; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.c-ch { color: var(--ch); font-weight: 700; } .c-fm { color: var(--fm); font-weight: 700; } .c-dp { color: var(--dp); font-weight: 700; }
+.ext { width: 0.95em; height: 0.95em; flex: none; }
+
+/* ---------- 위쪽 줄 (항상 고정) ---------- */
+.top { position: sticky; top: 0; z-index: 50; background: rgba(255, 255, 255, 0.86); -webkit-backdrop-filter: saturate(1.4) blur(14px); backdrop-filter: saturate(1.4) blur(14px); border-bottom: 1px solid transparent; transition: border-color 0.2s; }
+.top.on { border-bottom-color: var(--line); }
+.top-in { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px var(--m); max-width: 1320px; margin-inline: auto; }
+.mark { display: inline-flex; align-items: center; gap: 8px; font-weight: 750; font-size: 16px; letter-spacing: -0.03em; text-decoration: none; white-space: nowrap; }
+.mark i { display: inline-flex; gap: 3px; } .mark i b { width: 8px; height: 8px; border-radius: 50%; }
+.mark i b:nth-child(1) { background: var(--ch); } .mark i b:nth-child(2) { background: var(--fm); } .mark i b:nth-child(3) { background: var(--dp); }
+.menu { display: flex; align-items: center; gap: 2px; }
+.menu a { display: inline-flex; align-items: center; height: 32px; padding: 0 12px; border-radius: 999px; font-size: 14.5px; font-weight: 550; color: var(--ink-2); text-decoration: none; white-space: nowrap; transition: background 0.15s, color 0.15s; }
+.menu a:hover { background: var(--card); color: var(--ink); }
+.demos { display: flex; align-items: center; gap: 6px; }
+.demos .lb { font-size: 13.5px; font-weight: 650; color: var(--ink-2); margin-right: 4px; white-space: nowrap; }
+.demos a { display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 36px; padding: 0 14px; border-radius: 999px; font-size: 14.5px; font-weight: 700; color: #fff; text-decoration: none; white-space: nowrap; transition: transform 0.15s var(--ease), filter 0.15s; }
+.demos a:hover { transform: translateY(-1px); filter: brightness(1.08); } .demos a:active { transform: scale(0.97); }
+.demos .d-ch { background: var(--ch); } .demos .d-fm { background: var(--fm); } .demos .d-dp { background: var(--dp); }
+
+/* ---------- 첫 화면 ---------- */
+.hero { padding: clamp(44px, 7vw, 84px) 0 0; text-align: center; }
+.pill { display: inline-flex; align-items: center; gap: 8px; min-height: 30px; padding: 4px 14px; border-radius: 999px; background: #fff; box-shadow: var(--chip); font-size: 14px; font-weight: 600; color: var(--ink-2); }
+.pill b { width: 7px; height: 7px; border-radius: 50%; background: #34c759; }
+.hero h1 { margin: 22px auto 0; max-width: 16em; font-size: clamp(31px, 2.2vw + 22px, 50px); }
+.hero h1 .ln { display: block; }
+.hero .sub { margin: 20px auto 0; max-width: 36em; font-size: clamp(17px, 0.4vw + 15.5px, 19px); color: var(--ink-2); }
+.cta { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 28px; }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 46px; padding: 0 22px; border-radius: 999px; font-size: 16px; font-weight: 700; text-decoration: none; transition: transform 0.15s var(--ease), background 0.15s; }
+.btn:hover { transform: translateY(-1px); } .btn:active { transform: scale(0.98); }
+.btn.k { background: var(--ink); color: #fff; } .btn.k:hover { background: #000; }
+.btn.g { background: #fff; box-shadow: var(--chip); } .btn.g:hover { background: #fafafa; }
+
+/* 설치 문의하기: 누르면 이메일 주소가 옆으로 나와요 */
+.ask { display: inline-flex; align-items: center; }
+.ask .addr { display: inline-flex; overflow: hidden; white-space: nowrap; }
+.js .ask .addr { max-width: 0; opacity: 0; margin-left: 0; transition: max-width 0.5s var(--ease), opacity 0.35s var(--ease), margin-left 0.5s var(--ease); }
+.js .ask.open .addr { max-width: 340px; opacity: 1; margin-left: 8px; }
+.ask .addr button { display: inline-flex; align-items: center; gap: 10px; min-height: 46px; padding: 0 8px 0 18px; border: 0; border-radius: 999px; background: var(--ink); color: #fff; font-size: 16px; }
+.ask .addr b { font-weight: 700; user-select: all; }
+.dk.ask { margin-top: auto; align-self: flex-start; flex-wrap: wrap; gap: 8px; } .inst2 .dark p + .ask { margin-top: 18px; }
+.dk .ask-btn { min-height: 42px; font-size: 15.5px; color: var(--ink); background: #fff; } .js .dk.ask.open .addr { margin-left: 0; }
+.dk .addr button { min-height: 42px; background: rgba(255, 255, 255, 0.14); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.34); }
+.ft .ask { display: flex; flex-wrap: wrap; gap: 8px; } .ft .ask .addr { flex: none; } .ft .ask-btn { min-height: 34px; padding: 0 14px; font-size: 14.5px; } .js .ft .ask.open .addr { margin-left: 0; }
+.ft .addr button { min-height: 34px; padding: 0 6px 0 14px; font-size: 14.5px; gap: 8px; } .ft .addr em { height: 24px; padding: 0 10px; font-size: 13px; }
+.ask .addr em { display: inline-flex; align-items: center; height: 30px; padding: 0 12px; border-radius: 999px; background: rgba(255, 255, 255, 0.16); font-style: normal; font-size: 14px; font-weight: 650; }
+.ask .addr button:hover em { background: rgba(255, 255, 255, 0.26); }
+@media (max-width: 640px) { .ask { flex-wrap: wrap; justify-content: center; gap: 8px; } .js .ask.open .addr { margin-left: 0; max-width: 100%; } .ask .addr button { font-size: 15px; padding-left: 14px; } }
+
+/* 화면 둘러보기 */
+.tour { margin-top: clamp(36px, 5vw, 56px); padding: clamp(12px, 2vw, 20px); border-radius: 22px; background: var(--dark); color: #fff; text-align: left; }
+.tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.tabs button { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 46px; padding: 6px 8px; border: 0; border-radius: 12px; background: transparent; color: rgba(255, 255, 255, 0.72); font-weight: 650; font-size: 16px; transition: background 0.15s, color 0.15s; }
+.tabs button i { width: 9px; height: 9px; border-radius: 50%; background: var(--tc); flex: none; }
+.tabs button:hover { background: rgba(255, 255, 255, 0.07); color: #fff; }
+.tabs button[aria-pressed='true'] { background: #fff; color: var(--ink); }
+.shot { display: block; margin-top: 12px; border-radius: 12px; overflow: hidden; background: #f4f5f9; aspect-ratio: 1360 / 860; }
+.shot img { width: 100%; height: 100%; object-fit: cover; object-position: top center; }
+.cap { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 16px; margin: 14px 4px 0; font-size: 15.5px; color: rgba(255, 255, 255, 0.82); }
+.cap b { color: #fff; font-weight: 700; margin-right: 8px; } .cap small { font-size: 13.5px; color: rgba(255, 255, 255, 0.62); }
+.thumbs { display: flex; gap: 8px; margin-top: 12px; overflow-x: auto; padding: 3px; scrollbar-width: thin; scrollbar-color: #555 transparent; }
+.thumbs button { flex: 0 0 clamp(92px, 12vw, 124px); padding: 0; border: 0; border-radius: 8px; overflow: hidden; background: #2c2c2e; opacity: 0.55; transition: opacity 0.15s, box-shadow 0.15s; aspect-ratio: 1360 / 860; }
+.thumbs button img { width: 100%; height: 100%; object-fit: cover; object-position: top center; }
+.thumbs button:hover { opacity: 0.9; } .thumbs button[aria-pressed='true'] { opacity: 1; box-shadow: 0 0 0 2px #fff; }
+
+/* ---------- 공통 구역 ---------- */
+.sec { padding: clamp(72px, 10vw, 128px) 0 0; }
+.sec-h { max-width: 26em; margin-bottom: clamp(24px, 3.5vw, 40px); }
+.sec-h h2 { font-size: clamp(27px, 1.5vw + 21px, 40px); }
+.sec-h p { margin-top: 12px; color: var(--ink-2); }
+.card { position: relative; border-radius: var(--r); background: var(--card); box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; }
+
+/* ---------- 네 가지 ---------- */
+.four { display: grid; grid-template-columns: repeat(12, 1fr); gap: 14px; }
+.four .card { display: flex; flex-direction: column; }
+.four .card:nth-child(1), .four .card:nth-child(4) { grid-column: span 7; }
+.four .card:nth-child(2), .four .card:nth-child(3) { grid-column: span 5; }
+.pic { flex: 1; display: grid; place-items: center; min-height: 210px; padding: 26px 20px 8px; }
+.txt { padding: 14px 24px 24px; }
+.txt h3 { font-size: 20px; } .txt p { margin-top: 6px; font-size: 16px; color: var(--ink-2); }
+.node { display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 13px; border-radius: 10px; background: #fff; box-shadow: var(--float); font-size: 14.5px; font-weight: 700; white-space: nowrap; }
+.node i { width: 8px; height: 8px; border-radius: 50%; background: var(--tc); }
+.t-ch { --tc: var(--ch); } .t-fm { --tc: var(--fm); } .t-dp { --tc: var(--dp); }
+/* 1: 한 서버에서 연동 */
+.srv { width: min(100%, 430px); padding: 14px 16px 18px; border-radius: 14px; background: #fff; box-shadow: var(--float); }
+.srv-h { display: flex; align-items: center; gap: 8px; font-size: 13.5px; font-weight: 650; color: var(--ink-3); }
+.srv-h span { width: 7px; height: 7px; border-radius: 50%; background: #34c759; }
+.tri { display: grid; grid-template-columns: 1fr auto 1fr auto 1fr; align-items: center; gap: 6px; margin-top: 14px; }
+.tri .node { justify-content: center; padding: 0 8px; box-shadow: inset 0 0 0 1px var(--line); }
+.tri svg { width: 22px; height: 14px; color: var(--ink-3); }
+.flow { display: grid; gap: 6px; margin-top: 14px; font-size: 13.5px; color: var(--ink-2); }
+.flow li { display: flex; gap: 8px; align-items: baseline; padding: 7px 10px; border-radius: 8px; background: var(--card); }
+.flow b { flex: none; font-weight: 700; color: var(--ink); }
+/* 2: 홈페이지 */
+.web { width: min(100%, 300px); }
+.browser { border-radius: 12px; background: #fff; box-shadow: var(--float); overflow: hidden; }
+.browser .bar { display: flex; align-items: center; gap: 5px; padding: 9px 11px; border-bottom: 1px solid var(--line); }
+.browser .bar i { width: 8px; height: 8px; border-radius: 50%; background: #d9d9dc; }
+.browser .bar span { margin-left: 6px; flex: 1; height: 20px; padding: 0 9px; border-radius: 6px; background: var(--card); font-size: 12px; line-height: 20px; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.browser .body { padding: 14px 14px 16px; }
+.browser .body b { display: block; font-family: var(--serif); font-size: 17px; font-weight: 600; }
+.browser .body small { display: block; margin-top: 2px; font-size: 12.5px; color: var(--ink-3); }
+.stem { width: 1px; height: 18px; margin: 0 auto; background: var(--ink-3); opacity: 0.5; }
+.web .row { display: flex; justify-content: center; gap: 6px; }
+.web .row .node { height: 30px; padding: 0 10px; font-size: 13.5px; }
+/* 3: 무상 지원 */
+.help { width: min(100%, 290px); padding: 6px; border-radius: 14px; background: #fff; box-shadow: var(--float); }
+.help li { display: flex; align-items: center; gap: 10px; padding: 9px 10px; font-size: 15px; font-weight: 600; }
+.help li + li { border-top: 1px solid var(--line); }
+.help svg { width: 20px; height: 20px; flex: none; }
+.help em { margin-left: auto; font-style: normal; font-size: 13px; font-weight: 700; color: var(--fm); }
+/* 4: 옮겨오기 */
+.move { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px; width: min(100%, 440px); }
+.box { padding: 12px 14px; border-radius: 12px; background: #fff; box-shadow: var(--float); font-size: 14px; }
+.box b { display: block; font-size: 13px; color: var(--ink-3); font-weight: 650; margin-bottom: 6px; }
+.box span { display: block; padding: 5px 9px; border-radius: 7px; background: var(--card); font-weight: 600; } .box span + span { margin-top: 5px; }
+.box.old span { color: var(--ink-3); }
+.move > svg { width: 34px; height: 20px; color: var(--ink); }
+
+/* ---------- 프로그램별 ---------- */
+.prog { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 0; margin-top: 14px; }
+.prog:first-of-type { margin-top: 0; }
+.prog.rev .p-txt { order: 2; }
+.prog.rev { grid-template-columns: minmax(0, 6fr) minmax(0, 5fr); }
+.p-txt { padding: clamp(22px, 3vw, 34px); display: flex; flex-direction: column; }
+.p-name { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+.p-name h3 { font-size: 26px; font-weight: 800; letter-spacing: -0.035em; color: var(--tc); }
+.p-name small { font-size: 13.5px; color: var(--ink-3); font-weight: 550; }
+.tag { display: inline-flex; align-items: center; height: 22px; padding: 0 9px; border-radius: 999px; background: #fff; box-shadow: var(--chip); font-size: 12px; font-weight: 650; color: var(--ink-2); }
+.p-one { margin-top: 8px; font-size: 16.5px; color: var(--ink-2); }
+.feats { display: grid; gap: 8px; margin-top: 18px; }
+.feats li { display: grid; grid-template-columns: 34px 1fr; gap: 12px; align-items: start; padding: 12px 14px; border-radius: 12px; background: #fff; box-shadow: var(--chip); }
+.feats .ic { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 9px; background: var(--tb); color: var(--tc); }
+.feats .ic svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.feats b { display: block; font-size: 16.5px; font-weight: 700; letter-spacing: -0.02em; }
+.feats span { display: block; font-size: 14.5px; line-height: 1.5; color: var(--ink-2); }
+.p-act { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; padding-top: 2px; }
+.p-act a { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 16px; border-radius: 999px; font-size: 15px; font-weight: 700; text-decoration: none; transition: transform 0.15s var(--ease), filter 0.15s; }
+.p-act a:hover { transform: translateY(-1px); filter: brightness(1.06); }
+.p-act .go { background: var(--tc); color: #fff; } .p-act .more { background: #fff; box-shadow: var(--chip); }
+.p-img { display: flex; align-items: center; padding: clamp(18px, 2.6vw, 30px); background: var(--tb); }
+.prog:not(.rev) .p-img { padding-right: 0; }
+.p-img a { display: block; width: 100%; aspect-ratio: 10 / 9; border-radius: 12px; overflow: hidden; background: #f4f5f9; box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.1), 0 18px 40px -18px rgba(0, 0, 0, 0.35); }
+.prog:not(.rev) .p-img a { border-radius: 12px 0 0 12px; }
+.prog.rev .p-img { padding-left: 0; } .prog.rev .p-img a { border-radius: 0 12px 12px 0; }
+.prog.rev .p-img img { margin-left: -6%; }
+.p-img img { height: 100%; width: auto; max-width: none; }
+.c1 { --tc: var(--ch); --tb: var(--ch-bg); } .c2 { --tc: var(--fm); --tb: var(--fm-bg); } .c3 { --tc: var(--dp); --tb: var(--dp-bg); }
+
+/* ---------- 설치 ---------- */
+.steps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; counter-reset: s; }
+.steps li { counter-increment: s; padding: 20px 20px 22px; }
+.steps li::before { content: counter(s); display: grid; place-items: center; width: 30px; height: 30px; border-radius: 9px; background: #fff; box-shadow: var(--chip); font-weight: 750; font-size: 15px; }
+.steps h3 { margin-top: 16px; font-size: 18px; } .steps p { margin-top: 5px; font-size: 15px; color: var(--ink-2); }
+.steps code { font-family: inherit; font-weight: 700; color: var(--ink); }
+.inst2 { display: grid; grid-template-columns: 7fr 5fr; gap: 14px; margin-top: 14px; }
+.inst2 .card { padding: 22px 24px; }
+.inst2 h3 { font-size: 18px; } .inst2 p { margin-top: 6px; font-size: 15.5px; color: var(--ink-2); }
+.order { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 14px; }
+.order svg { width: 20px; height: 12px; color: var(--ink-3); }
+.inst2 .dark { background: var(--dark); color: #fff; box-shadow: none; display: flex; flex-direction: column; }
+.inst2 .dark p { color: rgba(255, 255, 255, 0.78); }
+.inst2 .dark a { align-self: flex-start; margin-top: auto; display: inline-flex; align-items: center; min-height: 42px; padding: 0 18px; border-radius: 999px; background: #fff; color: var(--ink); font-weight: 700; font-size: 15.5px; text-decoration: none; }
+.inst2 .dark p + a { margin-top: 18px; }
+.dl { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-top: 18px; font-size: 15px; color: var(--ink-2); }
+.dl a { display: inline-flex; align-items: center; gap: 5px; font-weight: 650; color: var(--ink); }
+
+/* ---------- 질문 ---------- */
+.faq { display: grid; grid-template-columns: 4fr 8fr; gap: 20px clamp(20px, 4vw, 56px); align-items: start; }
+.faq .sec-h { margin: 0; position: sticky; top: 96px; }
+.faq .sec-h small { display: block; margin-top: 8px; font-family: var(--sans); font-size: 15px; font-weight: 500; letter-spacing: 0; color: var(--ink-3); }
+.faq-list { border-top: 1px solid var(--line); }
+.faq details { border-bottom: 1px solid var(--line); }
+.faq summary { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 18px 2px; font-size: 18px; font-weight: 650; letter-spacing: -0.02em; cursor: pointer; list-style: none; }
+.faq summary::-webkit-details-marker { display: none; }
+.faq summary i { position: relative; flex: none; width: 26px; height: 26px; border-radius: 50%; background: var(--card); transition: transform 0.25s var(--ease), background 0.15s; }
+.faq summary i::before, .faq summary i::after { content: ''; position: absolute; left: 50%; top: 50%; width: 10px; height: 1.6px; margin: -0.8px 0 0 -5px; background: var(--ink); }
+.faq summary i::after { transform: rotate(90deg); }
+.faq details[open] summary i { transform: rotate(45deg); background: var(--ink); } .faq details[open] summary i::before, .faq details[open] summary i::after { background: #fff; }
+.faq .ans { padding: 0 44px 20px 2px; font-size: 16.5px; color: var(--ink-2); }
+
+/* ---------- 데모 ---------- */
+.try { margin-top: clamp(72px, 10vw, 128px); padding: clamp(36px, 6vw, 68px) clamp(18px, 4vw, 52px); border-radius: 24px; background: var(--dark); color: #fff; text-align: center; }
+.try h2 { font-size: clamp(27px, 1.5vw + 21px, 40px); }
+.try > p { margin: 12px auto 0; max-width: 32em; color: rgba(255, 255, 255, 0.78); }
+.try-g { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 30px; text-align: left; }
+.try-g a { display: flex; flex-direction: column; gap: 4px; min-height: 148px; padding: 20px; border-radius: 14px; background: var(--tc); color: #fff; text-decoration: none; transition: transform 0.2s var(--ease), filter 0.2s; }
+.try-g a:hover { transform: translateY(-3px); filter: brightness(1.07); }
+.try-g b { font-size: 22px; font-weight: 800; letter-spacing: -0.03em; } .try-g small { font-size: 14.5px; color: rgba(255, 255, 255, 0.9); }
+.try-g span { margin-top: auto; display: inline-flex; align-items: center; gap: 6px; font-weight: 700; font-size: 15.5px; }
+.try-g .t-ch { --tc: #1b55cb; } .try-g .t-fm { --tc: #0a7d52; } .try-g .t-dp { --tc: #b94f09; }
+.try .acc { margin-top: 18px; font-size: 15px; color: rgba(255, 255, 255, 0.78); } .try .acc b { color: #fff; }
+
+/* ---------- 아래 ---------- */
+footer { padding: clamp(48px, 7vw, 80px) 0 44px; font-size: 15px; color: var(--ink-2); }
+.ft { display: grid; grid-template-columns: 4fr 2.4fr 3fr 4.2fr; gap: 28px 20px; }
+.ft .mark { font-size: 17px; color: var(--ink); } .ft p { margin-top: 10px; max-width: 22em; }
+.ft h3 { font-size: 14px; font-weight: 700; color: var(--ink); margin-bottom: 10px; }
+.ft li + li { margin-top: 7px; } .ft a { text-decoration: none; } .ft a:hover { color: var(--ink); text-decoration: underline; }
+.ft li a { display: inline-flex; align-items: center; gap: 5px; }
+.ft-b { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 20px; margin-top: 36px; padding-top: 18px; border-top: 1px solid var(--line); font-size: 14px; color: var(--ink-3); }
+
+/* ---------- 나타남 ---------- */
+.js .rv { opacity: 0; transform: translateY(14px); transition: opacity 0.6s var(--ease), transform 0.6s var(--ease); }
+.js .rv.in { opacity: 1; transform: none; }
+
+/* ---------- 폭에 따라 ---------- */
+@media (max-width: 1080px) { .menu { display: none; } }
+@media (max-width: 900px) {
+	.four .card:nth-child(n) { grid-column: span 12; }
+	.prog { grid-template-columns: 1fr; } .prog.rev .p-txt { order: 0; }
+	.p-img, .prog:not(.rev) .p-img, .prog.rev .p-img { padding: 0 18px 18px; background: transparent; }
+	.p-img a, .prog:not(.rev) .p-img a { aspect-ratio: auto; border-radius: 12px; }
+	.p-img img, .prog.rev .p-img img { width: 100%; height: auto; margin: 0; }
+	.prog.rev { grid-template-columns: 1fr; } .prog.rev .p-img a { border-radius: 12px; }
+	.steps { grid-template-columns: repeat(2, 1fr); } .inst2 { grid-template-columns: 1fr; }
+	.faq { grid-template-columns: 1fr; } .faq .sec-h { position: static; }
+	.ft { grid-template-columns: 1fr 1fr; } .ft > div:first-child { grid-column: 1 / -1; } .ft > div:last-child { grid-column: 1 / -1; }
+}
+@media (max-width: 640px) {
+	body { font-size: 16.5px; }
+	html { scroll-padding-top: 118px; }
+	.top-in { flex-wrap: wrap; padding: 10px var(--m); gap: 8px; }
+	.demos { width: 100%; gap: 6px; } .demos .lb { margin-right: 2px; font-size: 13px; }
+	.demos a { flex: 1; height: 38px; padding: 0 6px; font-size: 14.5px; }
+	.hero h1 { font-size: min(6.4vw, 31px); }
+	.tabs button { font-size: 14.5px; min-height: 44px; gap: 6px; }
+	.cap small { display: none; }
+	.try-g { grid-template-columns: 1fr; } .try-g a { min-height: 0; gap: 2px; } .try-g span { margin-top: 12px; }
+	.steps { grid-template-columns: 1fr; }
+	.move { grid-template-columns: 1fr; justify-items: stretch; } .move > svg { transform: rotate(90deg); margin: 0 auto; }
+	.faq summary { font-size: 17px; } .faq .ans { padding-right: 8px; }
+	.pic { min-height: 0; padding: 22px 16px 6px; } .txt { padding: 14px 18px 20px; }
+}
+@media (prefers-reduced-motion: reduce) {
+	html { scroll-behavior: auto; }
+	.js .rv { opacity: 1; transform: none; transition: none; }
+	* { transition: none !important; }
+}
+</style>
+</head>
+<body>
+
+<header class="top" id="topbar">
+	<div class="top-in">
+		<a class="mark" href="#top" aria-label="맨 위로"><i aria-hidden="true"><b></b><b></b><b></b></i>교회 교적 · 재정 · 부서 관리</a>
+		<nav class="menu" aria-label="주 메뉴">
+			<a href="#points">네 가지 특징</a>
+			<a href="#programs">프로그램</a>
+			<a href="#how">설치</a>
+			<a href="#faq">FAQ</a>
+		</nav>
+		<div class="demos" role="group" aria-label="데모 구경하기">
+			<span class="lb">데모 구경하기</span>
+			<a class="d-ch" href="https://byraju.mycafe24.com/cm/?demo=1" target="_blank" rel="noopener" aria-label="교적 관리 데모 구경하기">교적</a>
+			<a class="d-fm" href="https://byraju.mycafe24.com/fm/demo" target="_blank" rel="noopener" aria-label="재정 관리 데모 구경하기">재정</a>
+			<a class="d-dp" href="https://byraju.mycafe24.com/dm/login?demo=1" target="_blank" rel="noopener" aria-label="부서 관리 데모 구경하기">부서</a>
+		</div>
+	</div>
+</header>
+
+<main id="top">
+
+<!-- 첫 화면 -->
+<section class="hero wrap">
+	<span class="pill"><b></b>무료 · 설치와 세팅까지 무상 지원</span>
+	<h1><span class="ln">교회 <span class="c-ch">교적</span> · <span class="c-fm">재정</span> · <span class="c-dp">부서</span> 관리를</span> <span class="ln">우리 교회 서버 한 곳에서</span></h1>
+	<p class="sub">서로 연동되는 세 가지 교회 행정 프로그램이에요. 교회 호스팅에 설치해서 무료로 쓰고, 교회 홈페이지와도 이어 쓸 수 있어요.</p>
+	<div class="cta">
+		<a class="btn k" href="#try">데모 구경하기</a>
+		<div class="ask"><button type="button" class="btn g ask-btn" aria-expanded="false">설치 문의하기</button><span class="addr"><button type="button" class="ask-copy" title="누르면 주소가 복사돼요"><b>byraju@naver.com</b><em>복사</em></button></span></div>
+	</div>
+
+	<div class="tour dark" id="tour">
+		<div class="tabs" id="tabs" role="group" aria-label="프로그램 고르기">
+			<button type="button" data-k="cm" aria-pressed="true" style="--tc:#6ea2ff"><i></i>교적 관리</button>
+			<button type="button" data-k="fm" aria-pressed="false" style="--tc:#3fcf97"><i></i>재정 관리</button>
+			<button type="button" data-k="dm" aria-pressed="false" style="--tc:#ffa25c"><i></i>부서 관리</button>
+		</div>
+		<a class="shot" id="shotLink" href="https://byraju.mycafe24.com/cm/?demo=1" target="_blank" rel="noopener"><img id="shotImg" src="img/cm-dashboard.jpg" width="1360" height="860" alt="교적 관리 대시보드 화면" /></a>
+		<p class="cap"><span><b id="capT">대시보드</b><span id="capD">처리할 일, 현황, 절기·성례·심방·생일이 한 달력에 모여요.</span></span><small>가상의 자료로 찍은 화면이에요. 누르면 데모가 열려요.</small></p>
+		<div class="thumbs" id="thumbs"></div>
+	</div>
+</section>
+
+<!-- 네 가지 -->
+<section class="sec wrap" id="points" aria-labelledby="pointsT">
+	<div class="sec-h rv"><h2 id="pointsT">따로 쓰던 교회 행정을 하나로 이어요</h2><p>가장 중요한 네 가지만 먼저 말씀드려요.</p></div>
+	<div class="four">
+		<article class="card rv">
+			<div class="pic">
+				<div class="srv">
+					<div class="srv-h"><span></span>우리 교회 서버 한 곳</div>
+					<div class="tri">
+						<span class="node t-ch"><i></i>교적</span>
+						<svg viewBox="0 0 22 14" aria-hidden="true"><path d="M1 4h18M15 1l4 3-4 3M21 10H3M7 7l-4 3 4 3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></svg>
+						<span class="node t-fm"><i></i>재정</span>
+						<svg viewBox="0 0 22 14" aria-hidden="true"><path d="M1 4h18M15 1l4 3-4 3M21 10H3M7 7l-4 3 4 3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></svg>
+						<span class="node t-dp"><i></i>부서</span>
+					</div>
+					<ul class="flow">
+						<li><b>로그인</b>교적 계정 하나로 재정까지 들어가요</li>
+						<li><b>인적사항</b>교적에서 한 번 고치면 부서에도 맞춰져요</li>
+						<li><b>헌금</b>교적의 교인 이름으로 기록해요</li>
+					</ul>
+				</div>
+			</div>
+			<div class="txt"><h3>세 프로그램이 한 서버에서 서로 연동돼요</h3><p><span class="c-ch">교적 관리</span>, <span class="c-fm">재정 관리</span>, <span class="c-dp">부서 관리</span>를 같은 서버에 설치하면 교인 정보를 따로따로 넣지 않아도 돼요.</p></div>
+		</article>
+
+		<article class="card rv">
+			<div class="pic">
+				<div class="web">
+					<div class="browser"><div class="bar"><i></i><i></i><i></i><span>우리교회.kr</span></div><div class="body"><b>우리 교회 홈페이지</b><small>같은 서버 · 같은 자료</small></div></div>
+					<div class="stem"></div>
+					<div class="row"><span class="node t-ch"><i></i>교적</span><span class="node t-fm"><i></i>재정</span><span class="node t-dp"><i></i>부서</span></div>
+				</div>
+			</div>
+			<div class="txt"><h3>교회 홈페이지와도 이어져요</h3><p>홈페이지도 같은 서버에 두면 세 프로그램과 밀접하게 연동해서 쓸 수 있어요.</p></div>
+		</article>
+
+		<article class="card rv">
+			<div class="pic">
+				<ul class="help">
+					<li><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="9" fill="#0a7d52" /><path d="M6 10.4l2.6 2.6L14 7.6" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg>서버에 설치<em>무상</em></li>
+					<li><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="9" fill="#0a7d52" /><path d="M6 10.4l2.6 2.6L14 7.6" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg>처음 세팅<em>무상</em></li>
+					<li><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="9" fill="#0a7d52" /><path d="M6 10.4l2.6 2.6L14 7.6" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg>프로그램 사용<em>무료</em></li>
+				</ul>
+			</div>
+			<div class="txt"><h3>설치와 세팅도 무상으로 도와드려요</h3><p>프로그램은 무료예요. 요청하시면 설치와 처음 세팅까지 직접 해드려요. 호스팅 비용만 교회가 내요.</p></div>
+		</article>
+
+		<article class="card rv">
+			<div class="pic">
+				<div class="move">
+					<div class="box old"><b>지금 쓰는 프로그램</b><span>교인 명단</span><span>헌금 내역</span><span>부서 명단</span></div>
+					<svg viewBox="0 0 34 20" aria-hidden="true"><path d="M2 10h28M22 3l8 7-8 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" /></svg>
+					<div class="box"><b>새 프로그램</b><span style="color:var(--ch)">교적 관리</span><span style="color:var(--fm)">재정 관리</span><span style="color:var(--dp)">부서 관리</span></div>
+				</div>
+			</div>
+			<div class="txt"><h3>쓰던 프로그램의 자료를 옮겨올 수 있어요</h3><p>기존에 쓰시던 프로그램의 데이터베이스를 옮겨올 수 있어요. 처음부터 다시 입력하지 않아도 돼요.</p></div>
+		</article>
+	</div>
+</section>
+
+<!-- 프로그램별 -->
+<section class="sec wrap" id="programs" aria-labelledby="progT">
+	<div class="sec-h rv"><h2 id="progT">프로그램마다 맡은 일이 있어요</h2><p>필요한 것만 골라 쓰셔도 되고, 셋을 함께 쓰면 더 편해요.</p></div>
+
+	<article class="card prog c1 rv">
+		<div class="p-txt">
+			<div class="p-name"><h3>교적 관리</h3><small>ch-manage</small></div>
+			<p class="p-one">교인 명단부터 출석, 심방, 증명서까지 맡아요.</p>
+			<ul class="feats">
+				<li><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12.5l5 5L20 6.5" /></svg></span><div><b>출석 체크</b><span>주일 출석과 소그룹 출석을 기록해요. 인도자는 휴대폰으로 체크해요.</span></div></li>
+				<li><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-7 9 7M6 9.5V20h12V9.5M10 20v-5h4v5" /></svg></span><div><b>심방 등록</b><span>심방 기록과 예정을 남기고 달력으로 봐요.</span></div></li>
+				<li><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2" /><path d="M4 10h16M9 3v4M15 3v4" /></svg></span><div><b>교회 일정</b><span>절기, 성례, 심방, 생일이 한 달력에 모여요.</span></div></li>
+				<li><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h7l4 4v14H7zM14 3v4h4M10 12h5M10 16h5" /></svg></span><div><b>스마트 행정 · 증명서 발급</b><span>증명서를 바로 인쇄하고, 번호와 발급 대장은 자동으로 남아요.</span></div></li>
+			</ul>
+			<div class="p-act"><a class="go" href="https://byraju.mycafe24.com/cm/?demo=1" target="_blank" rel="noopener">교적 데모 구경하기</a><a class="more" href="https://ch-manage.pages.dev/" target="_blank" rel="noopener">자세한 소개<svg class="ext" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" /></svg></a></div>
+		</div>
+		<div class="p-img"><a href="https://byraju.mycafe24.com/cm/?demo=1" target="_blank" rel="noopener"><img src="img/cm-attendance.jpg" width="1360" height="860" loading="lazy" alt="교적 관리의 주일 출석 화면" /></a></div>
+	</article>
+
+	<article class="card prog rev c2 rv">
+		<div class="p-txt">
+			<div class="p-name"><h3>재정 관리</h3><small>fin-manage</small><span class="tag">시험 운영 중 · v0.2</span></div>
+			<p class="p-one">교적과 연동된 재정 프로그램이에요. 헌금, 예산, 장부, 결산까지 맡아요.</p>
+			<ul class="feats">
+				<li><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 15l6-6M10.5 6.5l1.2-1.2a4.2 4.2 0 0 1 6 6l-1.2 1.2M13.5 17.5l-1.2 1.2a4.2 4.2 0 0 1-6-6l1.2-1.2" /></svg></span><div><b>교적과 연동</b><span>교적 계정으로 로그인하고, 교적의 교인과 조직표를 그대로 써요.</span></div></li>
+				<li><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18H6zM9 8h6M9 12h6M9 16.5l1.5 1.5 3.5-3.5" /></svg></span><div><b>온라인 결재 시스템</b><span>지출결의서를 올리면 정해 둔 결재선을 따라 전자결재해요. 증빙은 휴대폰 사진으로 붙여요.</span></div></li>
+				<li><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6" /></svg></span><div><b>스마트 행정 · 기부금 영수증 발급</b><span>마감된 헌금을 모아 가족 합산까지 한꺼번에 발급하고, 발급 대장에 남겨요.</span></div></li>
+			</ul>
+			<div class="p-act"><a class="go" href="https://byraju.mycafe24.com/fm/demo" target="_blank" rel="noopener">재정 데모 구경하기</a><a class="more" href="https://github.com/byraju-hub/fin-manage" target="_blank" rel="noopener">자세한 소개<svg class="ext" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" /></svg></a></div>
+		</div>
+		<div class="p-img"><a href="https://byraju.mycafe24.com/fm/demo" target="_blank" rel="noopener"><img src="img/fm-vouchers.jpg" width="1360" height="860" loading="lazy" alt="재정 관리의 지출결의서 화면. 기안, 부서장, 위원장, 재정위원장 결재 칸이 보입니다." /></a></div>
+	</article>
+
+	<article class="card prog c3 rv">
+		<div class="p-txt">
+			<div class="p-name"><h3>부서 관리</h3><small>dep-manage</small></div>
+			<p class="p-one">유치부부터 청년부까지, 교육부서의 학생과 교사를 맡아요.</p>
+			<ul class="feats">
+				<li><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="8" height="7" rx="1.5" /><rect x="13" y="4" width="8" height="7" rx="1.5" /><rect x="3" y="13" width="8" height="7" rx="1.5" /><rect x="13" y="13" width="8" height="7" rx="1.5" /></svg></span><div><b>모든 부서 통합 관리</b><span>여러 부서의 현황을 한 화면에서 비교하고, 부서마다 따로 관리해요.</span></div></li>
+				<li><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12.5l5 5L20 6.5" /></svg></span><div><b>출석 체크</b><span>출석·온라인·결석을 눌러 정하고, 출석률과 오래 빠진 학생을 봐요.</span></div></li>
+				<li><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 15l6-6M10.5 6.5l1.2-1.2a4.2 4.2 0 0 1 6 6l-1.2 1.2M13.5 17.5l-1.2 1.2a4.2 4.2 0 0 1-6-6l1.2-1.2" /></svg></span><div><b>교적과 정보 연동</b><span>인적사항은 교적에서 한 번만 고치면 되고, 부서 출석은 교적 카드에 나타나요.</span></div></li>
+			</ul>
+			<div class="p-act"><a class="go" href="https://byraju.mycafe24.com/dm/login?demo=1" target="_blank" rel="noopener">부서 데모 구경하기</a><a class="more" href="https://dep-manage.pages.dev/" target="_blank" rel="noopener">자세한 소개<svg class="ext" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" /></svg></a></div>
+		</div>
+		<div class="p-img"><a href="https://byraju.mycafe24.com/dm/login?demo=1" target="_blank" rel="noopener"><img src="img/dm-attendance.jpg" width="1360" height="860" loading="lazy" alt="부서 관리의 출석 체크 화면" /></a></div>
+	</article>
+</section>
+
+<!-- 설치 -->
+<section class="sec wrap" id="how" aria-labelledby="howT">
+	<div class="sec-h rv"><h2 id="howT">설치는 네 걸음이에요</h2><p>직접 하셔도 어렵지 않고, 요청하시면 대신 해드려요.</p></div>
+	<ol class="steps">
+		<li class="card rv"><h3>파일을 올려요</h3><p>내려받은 파일을 교회 호스팅의 폴더에 올려요.</p></li>
+		<li class="card rv"><h3>설치 주소를 열어요</h3><p>주소 끝에 <code>/install/</code>을 붙여 열면 환경을 점검해 줘요.</p></li>
+		<li class="card rv"><h3>교회 정보를 넣어요</h3><p>교회 이름과 관리자 계정을 넣으면 설치가 끝나요.</p></li>
+		<li class="card rv"><h3>로그인해요</h3><p>바로 쓰기 시작해요. 사용법은 프로그램 안의 매뉴얼에 있어요.</p></li>
+	</ol>
+	<div class="inst2">
+		<div class="card rv">
+			<h3>함께 쓸 때는 교적 관리부터</h3>
+			<p>교적 관리를 먼저 설치하고, 같은 데이터베이스에 재정 관리와 부서 관리를 더하면 서로 연결돼요.</p>
+			<div class="order"><span class="node t-ch"><i></i>교적 관리</span><svg viewBox="0 0 20 12" aria-hidden="true"><path d="M1 6h16M12 1.5L17 6l-5 4.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></svg><span class="node t-fm"><i></i>재정 관리</span><span class="node t-dp"><i></i>부서 관리</span></div>
+			<p class="dl"><span>필요한 환경: PHP 8.1 이상, MariaDB(MySQL), Apache. 카페24 같은 일반 웹호스팅에서 확인했어요.</span></p>
+			<p class="dl">내려받기
+				<a href="https://github.com/byraju-hub/ch-manage/releases/latest" target="_blank" rel="noopener">교적 관리<svg class="ext" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" /></svg></a>
+				<a href="https://github.com/byraju-hub/fin-manage/releases" target="_blank" rel="noopener">재정 관리<svg class="ext" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" /></svg></a>
+				<a href="https://github.com/byraju-hub/dep-manage/releases/latest" target="_blank" rel="noopener">부서 관리<svg class="ext" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" /></svg></a>
+			</p>
+		</div>
+		<div class="card dark rv">
+			<h3>설치가 부담되시면 맡겨 주세요</h3>
+			<p>설치와 처음 세팅을 무상으로 해드려요. 쓰시던 프로그램의 자료를 옮기는 일도 함께 상의해요.</p>
+			<div class="ask dk"><button type="button" class="btn g ask-btn" aria-expanded="false">설치 문의하기</button><span class="addr"><button type="button" class="ask-copy" title="누르면 주소가 복사돼요"><b>byraju@naver.com</b><em>복사</em></button></span></div>
+		</div>
+	</div>
+</section>
+
+<!-- 질문 -->
+<section class="sec wrap faq" id="faq" aria-labelledby="faqT">
+	<div class="sec-h"><h2 id="faqT">자주 묻는 질문<small>(FAQ)</small></h2></div>
+	<div class="faq-list">
+		<details name="faq"><summary>정말 무료인가요?<i></i></summary><div class="ans">네, 무료예요. GNU AGPL-3.0 라이선스로 공개되어 있어서 누구나 설치해서 쓸 수 있어요. 웹호스팅 비용은 교회가 따로 내야 하고, 문자나 AI 분석은 각 서비스에 직접 요금을 내요.</div></details>
+		<details name="faq"><summary>어디에 설치하나요?<i></i></summary><div class="ans">PHP 8.1 이상과 Maria DB(MySQL DB), Apache를 쓰는 일반 웹호스팅이면 돼요. 파일을 올리고 설치 화면을 여는 것이 전부이고, 설치 가이드 PDF가 그림과 함께 순서를 알려 줘요. 요청하시면 설치와 세팅을 무상으로 해드려요.</div></details>
+		<details name="faq"><summary>교인 정보는 안전한가요?<i></i></summary><div class="ans">교인 정보는 교회가 직접 설치한 호스팅 안에만 있어요. 로그인하지 않으면 볼 수 없고, 등급별 권한은 화면이 아니라 서버가 요청마다 확인해요. 열람·수정·내려받기는 접속기록에 남고, 백업 파일은 최고관리자만 받을 수 있어요.</div></details>
+		<details name="faq"><summary>세 프로그램을 꼭 같이 써야 하나요?<i></i></summary><div class="ans">아니요. 교적 관리와 부서 관리는 따로 써도 되고, 하나를 쓰다가 나중에 다른 것을 더해도 돼요. 재정 관리는 교적 계정으로 로그인하기 때문에 교적 관리가 먼저 설치되어 있어야 해요. 같은 데이터베이스에 함께 설치하면 서로 연결돼요.</div></details>
+		<details name="faq"><summary>휴대폰에서도 쓸 수 있나요?<i></i></summary><div class="ans">네. 아래쪽 탭으로 쓰는 휴대폰 화면이 따로 있고, 소그룹 인도자는 휴대폰으로 자기 소그룹의 출석만 간단히 체크할 수 있어요.</div></details>
+		<details name="faq"><summary>기존 엑셀 명단이나 쓰던 프로그램의 자료는 어떻게 하나요?<i></i></summary><div class="ans">부서 관리는 엑셀 양식을 내려받아 채운 뒤 한꺼번에 올릴 수 있어요. 미리보기에서 문제가 있는 줄을 알려 주고, 이미 있는 사람은 건너뛰어요. 재정 관리는 헌금 내역과 예산을 엑셀이나 붙여넣기로 가져올 수 있어요. 기존에 쓰시던 프로그램의 데이터베이스를 옮기는 일은 문의해 주시면 함께 살펴봐요.</div></details>
+		<details name="faq"><summary>실수로 지우거나 고장 나면요?<i></i></summary><div class="ans">백업 파일이나 서버에 보관된 백업으로 되살릴 수 있어요. 되살리기 직전의 자료도 자동으로 한 번 더 보관돼서, 잘못 되살려도 되돌릴 수 있어요. 가끔은 백업 파일을 내 컴퓨터에도 받아 두세요.</div></details>
+		<details name="faq"><summary>새 버전은 어떻게 바꾸나요?<i></i></summary><div class="ans">먼저 백업을 받고, 새 파일을 같은 위치에 덮어쓴 뒤, 설치 주소를 한 번 열면 끝이에요. 교인 자료와 설정은 그대로 남아요. 열지 않으면 로그인할 때 열라고 안내가 나와요.</div></details>
+	</div>
+</section>
+
+<!-- 데모 -->
+<section class="wrap" aria-labelledby="tryT">
+	<div class="try dark" id="try">
+		<h2 id="tryT">먼저 데모로 둘러보세요</h2>
+		<p>로그인 없이 바로 열려요. 모든 화면을 볼 수 있고, 저장하거나 바꿀 수는 없어요.</p>
+		<div class="try-g">
+			<a class="t-ch" href="https://byraju.mycafe24.com/cm/?demo=1" target="_blank" rel="noopener"><b>교적 관리</b><small>출석 · 심방 · 일정 · 증명서</small><span>데모 구경하기<svg class="ext" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" /></svg></span></a>
+			<a class="t-fm" href="https://byraju.mycafe24.com/fm/demo" target="_blank" rel="noopener"><b>재정 관리</b><small>헌금 · 결재 · 기부금 영수증</small><span>데모 구경하기<svg class="ext" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" /></svg></span></a>
+			<a class="t-dp" href="https://byraju.mycafe24.com/dm/login?demo=1" target="_blank" rel="noopener"><b>부서 관리</b><small>부서 통합 · 출석 · 교적 연동</small><span>데모 구경하기<svg class="ext" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" /></svg></span></a>
+		</div>
+		<p class="acc">로그인 창이 나오면 체험용 ID <b>demo</b> · PW <b>1234</b></p>
+	</div>
+</section>
+
+</main>
+
+<footer class="wrap">
+	<div class="ft">
+		<div><span class="mark"><i aria-hidden="true"><b></b><b></b><b></b></i>교회 교적 · 재정 · 부서 관리</span><p>교회가 직접 설치해서 쓰는 무료 웹 프로그램이에요. 요청하시면 설치도 직접 해드려요.</p></div>
+		<div><h3>둘러보기</h3><ul><li><a href="#points">네 가지 특징</a></li><li><a href="#programs">프로그램</a></li><li><a href="#how">설치</a></li><li><a href="#faq">FAQ</a></li></ul></div>
+		<div><h3>프로그램별 소개</h3><ul>
+			<li><a href="https://ch-manage.pages.dev/" target="_blank" rel="noopener">교적 관리 소개</a></li>
+			<li><a href="https://github.com/byraju-hub/fin-manage" target="_blank" rel="noopener">재정 관리 소개</a></li>
+			<li><a href="https://dep-manage.pages.dev/" target="_blank" rel="noopener">부서 관리 소개</a></li>
+			<li><a href="https://github.com/byraju-hub" target="_blank" rel="noopener">소스와 새 버전</a></li>
+		</ul></div>
+		<div><h3>설치 및 사용 문의</h3><ul><li><div class="ask ft"><button type="button" class="btn g ask-btn" aria-expanded="false">문의하기</button><span class="addr"><button type="button" class="ask-copy" title="누르면 주소가 복사돼요"><b>byraju@naver.com</b><em>복사</em></button></span></div></li></ul></div>
+	</div>
+	<div class="ft-b"><span>GNU AGPL-3.0 · 누구나 설치하고 고쳐 쓸 수 있어요</span><span>ⓒ 2026 byraju with Claude. Licensed under AGPL-3.0.</span></div>
+</footer>
+
+<script>
+(() => {
+	const $ = (s, r = document) => r.querySelector(s);
+	const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+
+	/* 위쪽 줄: 조금 내려오면 아래 선이 생겨요 (숨기지 않아요) */
+	const top = $('#topbar');
+	const onScroll = () => top.classList.toggle('on', scrollY > 8);
+	addEventListener('scroll', onScroll, { passive: true }); onScroll();
+
+	/* 나타남 */
+	const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+	if ('IntersectionObserver' in window && !reduce) {
+		const io = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } }), { rootMargin: '0px 0px 12% 0px' });
+		$$('.rv').forEach((el) => io.observe(el));
+	} else $$('.rv').forEach((el) => el.classList.add('in'));
+
+	/* 설치 문의하기: 이메일 주소가 옆으로 나오고, 누르면 복사돼요 (메일 주소가 있는 곳 모두) */
+	$$('.ask').forEach((box) => {
+		const btn = $('.ask-btn', box), cp = $('.ask-copy', box), msg = $('em', cp), mail = $('b', cp);
+		btn.addEventListener('click', () => { const o = box.classList.toggle('open'); btn.setAttribute('aria-expanded', String(o)); });
+		cp.addEventListener('click', async () => {
+			let done = false;
+			try { await navigator.clipboard.writeText(mail.textContent); done = true; } catch {
+				const r = document.createRange(); r.selectNodeContents(mail); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r);
+				try { done = document.execCommand('copy'); } catch {}
+			}
+			msg.textContent = done ? '복사됐어요' : '직접 복사해 주세요';
+			setTimeout(() => (msg.textContent = '복사'), 2200);
+		});
+	});
+
+	/* 화면 둘러보기 */
+	const SH = {
+		cm: { name: '교적 관리', link: 'https://byraju.mycafe24.com/cm/?demo=1', items: [
+			['cm-dashboard', '대시보드', '처리할 일, 현황, 절기·성례·심방·생일이 한 달력에 모여요.'],
+			['cm-members', '교인 목록', '무엇이든 검색하고, 오른쪽에서 바로 상세를 봐요.'],
+			['cm-attendance', '주일 출석', '이름 옆 스위치를 켜서 주일 출석을 등록해요.'],
+			['cm-group', '소그룹', '모임 출석 추이와 개인별 출석률이 보여요.'],
+			['cm-stats', '통계', '주일 출석, 소그룹, 임직, 세례를 그래프로 봐요.'],
+			['cm-orgs', '교회 조직표', '위원회와 부서, 맡은 사람을 한 장으로 봐요.']] },
+		fm: { name: '재정 관리', link: 'https://byraju.mycafe24.com/fm/demo', items: [
+			['fm-dashboard', '대시보드', '올해 수입과 지출, 계좌 잔액, 예산 집행률을 한눈에 봐요.'],
+			['fm-offerings', '헌금', '날짜별 묶음으로 헌금을 기록하고 마감해요.'],
+			['fm-vouchers', '지출결의서', '결재선을 따라 전자결재가 진행돼요.'],
+			['fm-receipts', '기부금 영수증', '대상자를 모아 한꺼번에 발급해요.'],
+			['fm-budget', '예산', '부서별 예산과 집행, 남은 금액을 봐요.'],
+			['fm-reports', '보고서', '주간 헌금, 월 재정, 결산서를 뽑아요.']] },
+		dm: { name: '부서 관리', link: 'https://byraju.mycafe24.com/dm/login?demo=1', items: [
+			['dm-dashboard', '대시보드', '지난 주 출석, 새가족, 생일, 장기 결석이 한눈에 보여요.'],
+			['dm-home', '교회 홈', '부서가 여럿이면 부서별 현황을 한 화면에서 비교해요.'],
+			['dm-attendance', '출석 체크', '출석·온라인·결석을 눌러 정하고 저장해요.'],
+			['dm-students', '학생 명단', '반별·학년별로 보고, 전화와 문자로 바로 이어져요.'],
+			['dm-stats', '출석률', '기간별·반별 출석률과 오래 빠진 사람을 봐요.'],
+			['dm-newcomers', '새가족 정착', '첫 방문부터 정식 등록까지 단계를 봐요.']] }
+	};
+	const tabs = $$('#tabs button'), thumbs = $('#thumbs'), img = $('#shotImg'), link = $('#shotLink'), capT = $('#capT'), capD = $('#capD');
+	let cur = 'cm';
+	function show(i) {
+		const p = SH[cur], it = p.items[i];
+		img.src = `img/${it[0]}.jpg`; img.alt = `${p.name} ${it[1]} 화면`;
+		capT.textContent = it[1]; capD.textContent = it[2]; link.href = p.link;
+		$$('button', thumbs).forEach((b, n) => b.setAttribute('aria-pressed', String(n === i)));
+	}
+	function pick(k) {
+		cur = k;
+		tabs.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.k === k)));
+		thumbs.innerHTML = '';
+		SH[k].items.forEach((it, i) => {
+			const b = document.createElement('button'); b.type = 'button'; b.setAttribute('aria-label', `${SH[k].name} ${it[1]} 화면 보기`);
+			const im = new Image(); im.src = `img/${it[0]}.jpg`; im.alt = ''; im.loading = 'lazy'; im.width = 1360; im.height = 860;
+			b.append(im); b.addEventListener('click', () => show(i)); thumbs.append(b);
+		});
+		show(0);
+	}
+	tabs.forEach((b) => b.addEventListener('click', () => pick(b.dataset.k)));
+	pick('cm');
+})();
+</script>
+<script src="/stats/t.js" defer></script>
+</body>
+</html>

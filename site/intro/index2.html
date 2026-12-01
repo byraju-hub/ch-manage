@@ -1,0 +1,949 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>교회 교적·부서 관리 · ch-manage와 dep-manage, 교회가 직접 설치하는 무료 웹 프로그램</title>
+<meta name="description" content="교인 명단·출석·심방·증명서를 맡는 교적 관리(ch-manage)와 유치부부터 청년부까지 맡는 부서 관리(dep-manage). 둘 다 무료이고, 우리 교회 호스팅에 직접 설치해서 한 쌍으로 쓸 수 있어요." />
+<link rel="icon" type="image/png" sizes="32x32" href="../favicon-32.png" />
+<link rel="apple-touch-icon" href="../apple-touch-icon.png" />
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
+<script>document.documentElement.classList.add('js')</script>
+<style>
+:root {
+	--bg: #f7f9fa; --surface: #ecf0f2; --ink: #1f3038; --muted: #5d6b72; --accent: #0d7480; --accent-ink: #ffffff;
+	--ink-2: #33444c; --tone-1: #e9eff1; --tone-2: #d6e2e6; --tone-3: #c0d4da; --tone-4: #1f3038;
+	--m: clamp(16px, 2.2vw, 32px);
+	--radius: 6px;
+	--ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+	--step-small: clamp(0.8125rem, 0.79rem + 0.1vw, 0.875rem);
+	--step-body: clamp(1.0625rem, 1rem + 0.25vw, 1.1875rem);
+	--step-lead: clamp(1.25rem, 1.1rem + 0.7vw, 1.625rem);
+	--step-head: clamp(2rem, 1.3rem + 3.2vw, 4rem);
+	--step-state: clamp(1.5rem, 1.25rem + 1vw, 2rem);
+	--step-mark: clamp(3.25rem, 1.8rem + 5.6vw, 6rem);
+	--font: 'Pretendard Variable', Pretendard, 'Noto Sans KR', 'Malgun Gothic', 'Apple SD Gothic Neo', system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--font); font-size: var(--step-body); line-height: 1.55; letter-spacing: -0.01em; word-break: keep-all; overflow-wrap: break-word; -webkit-font-smoothing: antialiased; }
+img { display: block; max-width: 100%; height: auto; }
+a { color: inherit; text-decoration-thickness: 0.08em; text-underline-offset: 0.18em; }
+button { font: inherit; color: inherit; cursor: pointer; }
+h1, h2, h3, p { margin: 0; }
+h1, h2, h3, .say2, .story-text li b, .tile, .faq summary { text-wrap: balance; }
+p, .faq .ans, .say p, .story-text li small { text-wrap: pretty; }
+h1, h2 { font-weight: 800; letter-spacing: -0.04em; line-height: 1.1; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+.field:nth-child(4) :focus-visible, .try :focus-visible, .faq details[open] :focus-visible, .tile.head :focus-visible, .ft-bot .inv:focus-visible { outline-color: #fff; }
+.ui :focus-visible { outline-color: #2b3e95; }
+.dialog :focus-visible { outline-color: var(--accent); }
+::selection { background: var(--accent); color: #fff; }
+html { scrollbar-color: #9fb3ba var(--bg); accent-color: var(--accent); }
+input { caret-color: var(--accent); }
+body { font-variant-numeric: proportional-nums; }
+.ui { font-variant-numeric: tabular-nums; }
+.wrap { padding-inline: var(--m); }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* ---------- 버튼 ---------- */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 0.5em; min-height: 44px; padding: 0 1.3em; border: 0; border-radius: var(--radius); background: var(--accent); color: var(--accent-ink); font-weight: 600; font-size: 15px; text-decoration: none; transition: transform 0.18s var(--ease), background 0.18s; }
+.btn:hover { transform: translateY(-2px); }
+.btn:active { transform: translateY(0) scale(0.98); }
+.btn.ghost { background: var(--surface); color: var(--ink); }
+.btn.big { min-height: 52px; font-size: var(--step-body); }
+
+/* ---------- 위쪽 줄 ---------- */
+.bar { transition: transform 0.3s var(--ease); position: fixed; z-index: 50; top: 0; left: 0; right: 0; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px var(--m); background: var(--bg); font-size: 15px; }
+.bar.hide { transform: translateY(-100%); }
+.pn { font-size: 0.82em; color: #8a979d; font-weight: 400; }
+.c-ch, .c-dp { font-weight: 800; } .c-ch { color: #1f5fe0; } .c-dp { color: #c8580c; }
+.try .c-ch { color: #cfe1ff; } .try .c-dp { color: #ffd9b8; }
+.ft-bot .big .c-ch { color: #7fb1ff; } .ft-bot .big .c-dp { color: #ffa862; }
+.bar .mark { white-space: nowrap; font-weight: 800; letter-spacing: -0.04em; text-decoration: none; font-size: var(--step-body); }
+.bar nav { display: flex; align-items: center; gap: clamp(14px, 2.2vw, 30px); }
+.bar nav a:not(.btn) { text-decoration: none; font-weight: 600; transition: color 0.15s; }
+.bar nav a:not(.btn):hover { color: var(--accent); }
+.bar .btn { min-height: 38px; padding: 0 1em; font-size: 15px; }
+
+/* ---------- 첫 화면 ---------- */
+.hero { position: relative; height: 290svh; }
+.stage { position: sticky; top: 0; height: 100svh; overflow: hidden; background: var(--tone-1); --fw: clamp(460px, 36vw, 680px); --fh: calc(var(--fw) * 9 / 16); }
+.hero h1 { position: absolute; inset: 0; margin: 0; pointer-events: none; font-weight: 700; font-size: clamp(26px, 3vw, 46px); letter-spacing: -0.04em; line-height: 1.1; }
+.hero h1 > span { position: absolute; top: 50%; transform: translateY(-50%); white-space: nowrap; }
+.hero h1 > .l { left: var(--m); }
+.hero h1 > .r { right: var(--m); }
+.reel-window { position: absolute; left: 50%; top: 50%; width: var(--fw); height: calc(var(--fh) + 168px); transform: translate(-50%, -50%); overflow: hidden; }
+.reel { display: flex; flex-direction: column; gap: 24px; padding-top: 84px; will-change: transform; }
+.frame { position: relative; flex: none; height: var(--fh); border-radius: 4px; overflow: hidden; background: var(--surface); }
+.frame > img { width: 100%; height: 100%; object-fit: cover; object-view-box: var(--vb, none); }
+@media (max-width: 900px) { .frame > img { object-view-box: var(--vbm, var(--vb, none)); } }
+.frame .tag { position: absolute; left: 10px; bottom: 10px; padding: 5px 10px; border-radius: 4px; background: var(--ink); color: #fff; font-size: 14px; font-weight: 600; }
+.hero-sub { position: absolute; max-width: 36ch; left: var(--m); bottom: 32px; max-width: 36ch; font-size: var(--step-body); line-height: 1.5; }
+.hint { position: absolute; left: 50%; bottom: 32px; transform: translateX(-50%); font-size: 14px; color: var(--ink-2); white-space: nowrap; transition: opacity 0.3s; }
+
+/* 출석 체크 조각 (첫 화면의 움직이는 조각) */
+.ui { background: #fff; color: #17202a; font-size: 14px; line-height: 1.4; letter-spacing: 0; border: 1px solid #d9e0e6; /* taste-skill-ignore */ border-radius: 10px; overflow: hidden; text-align: left; }
+.ui b { font-weight: 700; }
+.att { display: grid; grid-template-columns: 1.35fr 1fr; height: 100%; border-radius: 4px; border: 0; }
+.att-list { padding: 12px 14px; display: flex; flex-direction: column; justify-content: center; gap: 2px; }
+.att-list h3 { font-size: 15px; font-weight: 800; letter-spacing: -0.02em; margin-bottom: 6px; }
+.att-list h3 small { font-weight: 500; color: #6a7090; margin-left: 6px; font-size: 14px; }
+.att-row { display: flex; align-items: center; gap: 10px; min-height: 34px; padding: 0 6px; border: 0; background: transparent; border-radius: 8px; text-align: left; width: 100%; transition: background 0.15s; }
+.att-row:hover { background: #f0f2fa; }
+.att-row .bx { flex: none; width: 24px; height: 24px; border-radius: 7px; border: 2px solid #c9cfdf; background: #fff; display: grid; place-items: center; transition: background 0.15s, border-color 0.15s, transform 0.15s; }
+.att-row .bx::after { content: ''; width: 5px; height: 10px; border: solid #fff; border-width: 0 2.5px 2.5px 0; transform: rotate(45deg) translate(-1px, -1px); opacity: 0; transition: opacity 0.12s; }
+.att-row[aria-pressed='true'] .bx { background: #2b3e95; border-color: #2b3e95; }
+.att-row[aria-pressed='true'] .bx::after { opacity: 1; }
+.att-row:active .bx { transform: scale(0.9); }
+.att-row .nm { font-weight: 700; font-size: 15px; }
+.att-row .sb { margin-left: auto; font-size: 14px; color: #6a7090; }
+.att-side { background: #f0f2fa; padding: 14px; display: flex; flex-direction: column; justify-content: center; gap: 4px; }
+.att-side .big { font-size: clamp(30px, 2.4vw, 38px); font-weight: 800; letter-spacing: -0.04em; line-height: 1; color: #2b3e95; font-variant-numeric: tabular-nums; }
+.att-side .big i { font-style: normal; font-size: 0.4em; color: #4a5070; font-weight: 600; margin-left: 4px; letter-spacing: 0; }
+.att-side .bar2 { height: 8px; border-radius: 999px; background: #dfe3f3; overflow: hidden; margin: 6px 0 4px; }
+.att-side .bar2 > i { display: block; height: 100%; width: 0; background: #2b3e95; border-radius: 999px; transition: width 0.35s var(--ease); }
+.att-side small { color: #4a5070; font-size: 14px; }
+.att-save { margin-top: 8px; height: 34px; border: 0; border-radius: 8px; background: #2b3e95; color: #fff; font-weight: 700; font-size: 14px; }
+.att-save:disabled { opacity: 0.55; }
+
+.link-diagram { width: 100%; height: 100%; padding: 14px 16px; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 10px; background: var(--tone-2); }
+.link-diagram .c { background: #fff; border-radius: 8px; padding: 10px 12px; font-size: 14px; line-height: 1.35; color: #17202a; }
+.link-diagram .c b { display: block; font-size: 15px; }
+.link-diagram .c small { color: #5d6b72; font-size: 14px; }
+.link-diagram .c.ch b { color: #2b3e95; }
+.link-diagram .c.dm b { color: #2f5fe3; }
+.link-diagram svg { width: 70px; height: 70px; }
+
+/* ---------- 소개 ---------- */
+.section { padding: clamp(96px, 12vw, 200px) var(--m); }
+.intro { background: var(--bg); }
+.lead { font-size: var(--step-state); line-height: 1.28; letter-spacing: -0.03em; font-weight: 500; max-width: 62ch; }
+.cols4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 24px; margin-top: 72px; font-size: 15px; line-height: 1.55; }
+.cols4 p { color: var(--ink-2); }
+.cols4 p b { color: var(--ink); font-weight: 700; }
+
+/* ---------- 눌러 보는 조각들 ---------- */
+.frag { background: var(--bg); padding-top: clamp(40px, 6vw, 96px); }
+.frag > h2, .story-text h2, .shots > h2 { font-size: var(--step-head); }
+.frag > h2 { margin-bottom: clamp(56px, 8vw, 120px); max-width: 12ch; }
+.row { display: grid; grid-template-columns: repeat(12, 1fr); gap: 24px; align-items: center; margin-bottom: clamp(88px, 11vw, 180px); }
+.row:last-child { margin-bottom: 0; }
+.row .say { grid-column: 1 / span 5; }
+.row .do { grid-column: 7 / span 6; }
+.row.alt .say { grid-column: 8 / span 5; grid-row: 1; }
+.row.alt .do { grid-column: 1 / span 6; grid-row: 1; }
+.row.wide .do { grid-column: 6 / span 7; }
+.row.alt.wide .say { grid-column: 9 / span 4; grid-row: 1; }
+.row.alt.wide .do { grid-column: 1 / span 7; grid-row: 1; }
+.row.narrow .do { grid-column: 8 / span 4; }
+.row.alt.narrow .do { grid-column: 2 / span 4; }
+.say h3 { font-size: var(--step-state); font-weight: 800; letter-spacing: -0.04em; line-height: 1.15; }
+.say p { margin-top: 14px; max-width: 40ch; color: var(--ink-2); }
+.stagebg { background: var(--tone-1); padding: clamp(18px, 3vw, 44px); border-radius: var(--radius); }
+.stagebg.b2 { background: var(--tone-2); }
+.stagebg.b3 { background: var(--tone-3); }
+
+.dots { display: flex; gap: 8px; padding: 18px 16px 8px; flex-wrap: wrap; }
+.dot { width: 44px; border: 0; background: transparent; padding: 0; text-align: center; font-size: 14px; color: #6a7090; }
+.dot i { display: block; width: 40px; height: 40px; margin: 0 auto 4px; border-radius: 50%; background: #f0f2fa; border: 2px solid #c9cfdf; transition: background 0.15s, border-color 0.15s, transform 0.15s; position: relative; }
+.dot[data-s='1'] i { background: #2b3e95; border-color: #2b3e95; }
+.dot[data-s='0'] i { background: #fff; border-color: #c9cfdf; }
+.dot[data-s='-1'] i { background: #eef0f8; border: 2px dashed #9aa2c0; }
+.dot:hover i { transform: scale(1.06); }
+.dot:active i { transform: scale(0.9); }
+.dot em { font-style: normal; display: block; min-height: 1.2em; }
+.rate { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; padding: 10px 16px 16px; flex-wrap: wrap; }
+.rate .n { font-size: clamp(44px, 5vw, 64px); font-weight: 800; letter-spacing: -0.04em; line-height: 1; color: #2b3e95; font-variant-numeric: tabular-nums; }
+.rate .n small { font-size: 0.34em; color: #6a7090; margin-left: 6px; letter-spacing: 0; font-weight: 600; }
+.rate .cmp { font-size: 14px; color: #6a7090; text-align: right; max-width: 30ch; }
+.legend { display: flex; gap: 14px; flex-wrap: wrap; padding: 0 16px 6px; font-size: 14px; color: #4a5070; }
+.legend span::before { content: ''; display: inline-block; width: 11px; height: 11px; border-radius: 50%; margin-right: 5px; vertical-align: -1px; background: #2b3e95; }
+.legend span:nth-child(2)::before { background: #fff; border: 2px solid #c9cfdf; }
+.legend span:nth-child(3)::before { background: #eef0f8; border: 2px dashed #c9cfdf; }
+
+.seg { display: inline-flex; flex-wrap: wrap; gap: 4px; padding: 4px; background: #eef0f6; border-radius: 10px; }
+.seg button { border: 0; background: transparent; border-radius: 7px; padding: 7px 12px; font-size: 14px; font-weight: 600; color: #4a5070; min-height: 40px; transition: background 0.15s, color 0.15s; }
+.seg button:hover:not([aria-pressed='true']) { background: #e1e5f3; color: #2b3e95; }
+.seg button:active { transform: scale(0.97); }
+#shotSeg { gap: 8px; padding: 8px; border-radius: 16px; background: var(--surface); }
+#shotSeg button { min-height: 60px; padding: 0 clamp(24px, 4vw, 48px); border-radius: 11px; font-size: clamp(18px, 1.6vw, 22px); font-weight: 800; letter-spacing: -0.03em; background: #fff; border: 2px solid transparent; }
+#shotSeg button[data-k='cm'] { color: #1f5fe0; } #shotSeg button[data-k='dm'] { color: #c8580c; }
+#shotSeg button[data-k='cm']:hover:not([aria-pressed='true']) { background: #e6eeff; border-color: #1f5fe0; }
+#shotSeg button[data-k='dm']:hover:not([aria-pressed='true']) { background: #fff0e4; border-color: #c8580c; }
+#shotSeg button[data-k='cm'][aria-pressed='true'] { background: #1f5fe0; color: #fff; }
+#shotSeg button[data-k='dm'][aria-pressed='true'] { background: #c8580c; color: #fff; }
+.seg button[aria-pressed='true'] { background: #2b3e95; color: #fff; }
+.perm { padding: 14px 16px 6px; }
+.perm ul { list-style: none; margin: 12px 0 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; }
+.perm li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border-radius: 8px; background: #f0f2fa; font-weight: 600; transition: background 0.2s, color 0.2s, opacity 0.2s; }
+.perm li small { font-weight: 600; font-size: 14px; color: #2b3e95; }
+.perm li.off { background: #f4f5f8; color: #666c86; }
+.perm li.off small { color: #666c86; }
+.perm .note { padding: 12px 2px 14px; font-size: 14px; color: #4a5070; min-height: 3.2em; }
+
+.cert { padding: 18px; display: grid; gap: 14px; }
+.cert-paper { background: #fdfdfb; border: 1px solid #e3e3dc; padding: 18px 20px; text-align: center; }
+.cert-paper .no { font-size: 14px; color: #6a7090; transition: color 0.2s; font-variant-numeric: tabular-nums; }
+.cert-paper .no.flash { color: #2b3e95; font-weight: 800; }
+.cert-paper h4 { margin: 8px 0 4px; font-size: 15px; letter-spacing: 0.3em; font-weight: 800; }
+.cert-paper p { font-size: 14px; color: #4a5070; }
+.cert-act { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.cert-act button { height: 40px; padding: 0 16px; border-radius: 8px; border: 0; background: #2b3e95; color: #fff; font-weight: 700; transition: transform 0.15s var(--ease); }
+.cert-act button:hover, .att-save:hover:not(:disabled) { transform: translateY(-1px); }
+.cert-act button:active, .att-save:active:not(:disabled) { transform: scale(0.97); }
+.ledger { margin: 0; padding: 0; list-style: none; font-size: 14px; color: #4a5070; display: grid; gap: 3px; }
+.ledger li { display: flex; justify-content: space-between; gap: 10px; padding: 5px 8px; border-radius: 6px; background: #f0f2fa; }
+
+.bk { padding: 16px; display: grid; gap: 14px; }
+.bk-tiles { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
+.bk-tile { min-height: 64px; border-radius: 8px; background: #f0f2fa; padding: 8px 6px; font-size: 14px; color: #4a5070; text-align: center; display: grid; align-content: center; gap: 2px; transition: background 0.2s; }
+.bk-tile b { font-size: 14px; color: #2b3e95; }
+.bk-tile:first-child { background: #2b3e95; color: #dfe4fb; }
+.bk-tile:first-child b { color: #fff; }
+.bk-foot { font-size: 14px; color: #4a5070; }
+
+.ret { padding: 16px; display: grid; gap: 12px; }
+.ret input[type='range'] { width: 100%; accent-color: #2b3e95; min-height: 32px; }
+.ret-lab { display: flex; justify-content: space-between; font-size: 14px; font-weight: 600; }
+.ret-lab b { color: #2b3e95; font-size: 15px; letter-spacing: -0.03em; }
+.ret-bar { display: flex; height: 54px; border-radius: 8px; overflow: hidden; }
+.ret-bar > div { display: grid; align-content: center; padding: 0 12px; font-size: 14px; transition: width 0.3s var(--ease); min-width: 0; }
+.ret-bar .keep { background: #2b3e95; color: #fff; }
+.ret-bar .del { background: #f0f2fa; color: #4a5070; flex: 1; }
+.ret-bar b { font-size: 14px; }
+.ret-note { font-size: 14px; color: #4a5070; }
+
+.opt { padding: 16px; display: grid; gap: 14px; }
+.opt-tb { display: flex; flex-wrap: wrap; gap: 8px; min-height: 42px; align-items: center; }
+.opt-tb span { display: inline-flex; align-items: center; height: 36px; padding: 0 14px; border-radius: 8px; background: #eef0f6; font-weight: 600; color: #4a5070; }
+.opt-tb span.on { background: #2b3e95; color: #fff; animation: pop 0.3s var(--ease); }
+.opt-tb em { font-style: normal; color: #6a7090; font-size: 14px; }
+.tog:hover .sw { background: #aeb5cc; }
+.tog[aria-pressed='true']:hover .sw { background: #1f2f78; }
+.tog { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 4px; font-weight: 600; border: 0; background: transparent; width: 100%; text-align: left; }
+.tog small { display: block; font-weight: 400; color: #6a7090; font-size: 14px; }
+.sw { flex: none; width: 46px; height: 26px; border-radius: 999px; background: #c9cfdf; position: relative; transition: background 0.2s; }
+.sw::after { content: ''; position: absolute; left: 3px; top: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; transition: transform 0.2s var(--ease); }
+.tog[aria-pressed='true'] .sw { background: #2b3e95; }
+.tog[aria-pressed='true'] .sw::after { transform: translateX(20px); }
+@keyframes pop { from { transform: scale(0.85); opacity: 0.4; } to { transform: none; opacity: 1; } }
+
+/* ---------- 한 쌍 (고정 이야기) ---------- */
+.story { background: var(--tone-1); padding: clamp(96px, 10vw, 160px) var(--m); }
+.story-grid { display: grid; grid-template-columns: repeat(12, 1fr); gap: 24px; align-items: start; }
+.story-stage { grid-column: 1 / span 7; position: sticky; top: 14svh; display: grid; grid-template-columns: 1fr 1fr; gap: 14px; align-items: start; }
+.pcard { padding: 0; }
+.pcard header { padding: 10px 14px; font-weight: 800; font-size: 14px; color: #fff; }
+.pcard.ch header { background: #2b3e95; }
+.pcard.dm header { background: #2f5fe3; }
+.pcard dl { margin: 0; padding: 12px 14px 4px; display: grid; gap: 8px; }
+.pcard dl > div { display: grid; grid-template-columns: 5.2em 1fr; gap: 8px; align-items: center; padding: 6px 8px; border-radius: 8px; transition: background 0.3s; }
+.pcard dt { color: #5a6080; font-size: 14px; }
+.pcard dd { margin: 0; font-weight: 700; position: relative; min-height: 1.4em; }
+.pcard dd .old, .pcard dd .new { display: block; transition: opacity 0.3s, transform 0.3s var(--ease); }
+.pcard dd .new { position: absolute; inset: 0; opacity: 0; transform: translateY(8px); }
+.story-stage[data-step='1'] .ph .old, .story-stage[data-step='2'] .ph .old, .story-stage[data-step='3'] .ph .old { opacity: 0; transform: translateY(-8px); }
+.story-stage[data-step='1'] .ph .new, .story-stage[data-step='2'] .ph .new, .story-stage[data-step='3'] .ph .new { opacity: 1; transform: none; }
+.story-stage[data-step='3'] .dp .old { opacity: 0; transform: translateY(-8px); }
+.story-stage[data-step='3'] .dp .new { opacity: 1; transform: none; }
+.story-stage[data-step='1'] .row-ph { background: #fff3c4; }
+.story-stage[data-step='2'] .row-at { background: #fff3c4; }
+.story-stage[data-step='3'] .row-dp { background: #fff3c4; }
+.mini-dots { display: flex; gap: 5px; flex-wrap: wrap; }
+.mini-dots i { width: 14px; height: 14px; border-radius: 50%; background: #2f5fe3; }
+.mini-dots i.x { background: #fff; border: 2px solid #9aa2c0; }
+.pcard .tail { padding: 4px 14px 14px; font-size: 14px; color: #4a5070; min-height: 3.4em; }
+.pcard.ch .at-read { opacity: 0.25; transition: opacity 0.4s; }
+.story-stage[data-step='2'] .pcard.ch .at-read, .story-stage[data-step='3'] .pcard.ch .at-read { opacity: 1; }
+.link-arrow { position: absolute; left: 50%; top: 52px; width: 44px; height: 44px; transform: translateX(-50%); z-index: 2; background: var(--ink); border-radius: 50%; display: grid; place-items: center; transition: transform 0.4s var(--ease); }
+.link-arrow svg { width: 24px; height: 24px; }
+.story-stage[data-step='2'] .link-arrow, .story-stage[data-step='3'] .link-arrow { transform: translateX(-50%) rotate(180deg); }
+.story-text { grid-column: 8 / span 5; }
+.story-text h2 { font-size: var(--step-head); margin-bottom: 8px; padding-left: 12px; }
+.story-text ol { list-style: none; margin: 0; padding: 0; }
+.story-text li { padding-left: 12px; min-height: 64svh; display: flex; flex-direction: column; justify-content: center; opacity: 0.3; transition: opacity 0.35s, transform 0.35s var(--ease); font-size: var(--step-body); cursor: pointer; }
+.story-text li b { display: block; font-size: var(--step-state); font-weight: 800; letter-spacing: -0.04em; line-height: 1.2; }
+.story-text li small { display: block; margin-top: 12px; font-weight: 400; font-size: var(--step-body); color: var(--ink-2); letter-spacing: -0.01em; line-height: 1.5; }
+.story-text li.on { opacity: 1; transform: translateX(6px); }
+
+/* ---------- 실제 화면 ---------- */
+.shots { background: var(--bg); }
+.shots > h2 { margin-bottom: 32px; max-width: 12ch; }
+.shots.section { padding-bottom: 72px; }
+.shots-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 20px; }
+.shots-top p { color: var(--ink-2); max-width: 46ch; }
+.viewer { display: grid; grid-template-columns: repeat(12, 1fr); gap: 24px; align-items: start; }
+.viewer-main { grid-column: 4 / span 9; grid-row: 1; }
+.viewer-main a { display: block; border-radius: 4px; overflow: hidden; background: var(--surface); }
+.viewer-main img { width: 100%; aspect-ratio: 1360 / 860; object-fit: cover; object-position: left top; transition: opacity 0.25s; }
+.viewer-main p { margin-top: 12px; font-size: var(--step-body); color: var(--ink-2); min-height: 3em; }
+.viewer-main p b { color: var(--ink); }
+.thumbs { grid-column: 1 / span 3; grid-row: 1; display: grid; gap: 8px; }
+.thumb { display: grid; grid-template-columns: 76px 1fr; gap: 10px; align-items: center; padding: 6px; border: 0; border-radius: var(--radius); background: var(--surface); text-align: left; font-weight: 600; font-size: 15px; transition: background 0.18s, transform 0.18s var(--ease); }
+.thumb:hover { transform: translateX(3px); }
+.thumb img { width: 76px; aspect-ratio: 16 / 10; object-fit: cover; object-position: left top; border-radius: 3px; }
+.thumb[aria-pressed='true'] { background: var(--ink); color: #fff; }
+
+/* ---------- 설치 네 걸음 ---------- */
+.how { padding: 0; background: var(--bg); }
+.how-top { display: grid; grid-template-columns: 1fr 1fr; align-items: end; gap: 16px 32px; padding: clamp(48px, 6vw, 96px) var(--m) clamp(32px, 4vw, 56px); }
+.how-top h2 { font-size: var(--step-head); }
+.how-top p { max-width: 36ch; color: var(--ink-2); justify-self: end; }
+@media (max-width: 700px) { .how-top { grid-template-columns: 1fr; } .how-top p { justify-self: start; } }
+.fields { display: grid; grid-template-columns: repeat(4, 1fr); }
+.field { min-height: 72svh; position: relative; padding: 28px; display: flex; flex-direction: column; justify-content: space-between; }
+.field:nth-child(1) { background: var(--tone-1); }
+.field:nth-child(2) { background: var(--tone-2); }
+.field:nth-child(3) { background: var(--tone-3); }
+.field:nth-child(4) { background: var(--tone-4); color: #fff; }
+.field .card { margin-top: 12vh; width: 100%; max-width: 320px; transition: transform 0.15s var(--ease); }
+.field:hover .card { transform: translateY(-6px); }
+.field .say2 { font-size: var(--step-state); font-weight: 700; letter-spacing: -0.04em; line-height: 1.2; }
+.card .files { padding: 12px 14px; display: grid; gap: 6px; }
+.card .files div { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; }
+.card .files div span:last-child { color: #0d7480; font-weight: 700; }
+.card .head { padding: 10px 14px; background: #f0f2fa; font-weight: 700; font-size: 14px; }
+.card .meter { margin: 4px 14px 14px; height: 8px; background: #e5e8f2; border-radius: 999px; overflow: hidden; }
+.card .meter i { display: block; height: 100%; width: 100%; background: #2b3e95; }
+.addr { padding: 12px 14px; display: grid; gap: 10px; }
+.addr .url { padding: 9px 12px; border-radius: 8px; background: #f0f2fa; font-size: 14px; word-break: break-all; }
+.addr .url b { color: #2b3e95; }
+.addr .ok { color: #0d7480; font-weight: 700; font-size: 14px; }
+.form { padding: 12px 14px 14px; display: grid; gap: 8px; }
+.form label { display: grid; gap: 3px; font-size: 14px; color: #6a7090; }
+.form span.v { display: block; padding: 8px 10px; border-radius: 8px; background: #f0f2fa; color: #17202a; font-weight: 600; font-size: 14px; }
+.login { padding: 18px 16px; display: grid; gap: 8px; justify-items: center; text-align: center; }
+.login .ic { width: 52px; height: 52px; border-radius: 14px; background: #2b3e95; display: grid; place-items: center; }
+.login .ic svg { width: 30px; height: 30px; }
+.login b { font-size: 15px; }
+.login span.v { width: 100%; padding: 8px 10px; border-radius: 8px; background: #f0f2fa; color: #6a7090; font-size: 14px; text-align: left; }
+.login .go { width: 100%; height: 36px; border-radius: 8px; background: #2b3e95; color: #fff; display: grid; place-items: center; font-weight: 700; }
+
+/* ---------- 정직한 이야기 ---------- */
+.proof { padding: clamp(96px, 12vw, 180px) 8px; background: var(--bg); }
+.board { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.tile { min-height: 240px; padding: 24px; background: var(--surface); border-radius: var(--radius); font-size: var(--step-lead); font-weight: 700; letter-spacing: -0.035em; line-height: 1.25; display: flex; flex-direction: column; justify-content: space-between; gap: 16px; transition: background 0.2s; }
+.tile:nth-child(even) { background: var(--tone-1); }
+.tile:hover { background: var(--tone-2); }
+.tile small { font-weight: 400; font-size: var(--step-body); letter-spacing: -0.01em; color: var(--muted); }
+.tile.head { grid-column: span 2; background: var(--accent); color: #fff; }
+.tile:last-child { grid-column: 1 / -1; min-height: 160px; }
+.tile.head:hover { background: var(--accent); }
+.tile.head h2 { font-size: var(--step-head); }
+
+/* ---------- 질문 ---------- */
+.faq { display: grid; grid-template-columns: repeat(12, 1fr); gap: 24px; padding: clamp(40px, 5vw, 80px) var(--m) clamp(96px, 12vw, 180px); background: var(--bg); }
+.faq h2 { grid-column: 1 / span 4; position: sticky; top: 96px; align-self: start; font-size: var(--step-head); }
+.faq-list { grid-column: 5 / span 8; display: grid; gap: 8px; }
+.faq details { background: var(--surface); border-radius: var(--radius); transition: background 0.2s; }
+.faq details:not([open]):hover { background: var(--tone-2); }
+.faq summary { list-style: none; display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 72px; padding: 14px 24px; font-size: var(--step-lead); font-weight: 600; cursor: pointer; letter-spacing: -0.03em; }
+.faq summary::-webkit-details-marker { display: none; }
+.faq summary i { position: relative; flex: none; width: 16px; height: 16px; }
+.faq summary i::before, .faq summary i::after { content: ''; position: absolute; left: 0; top: 6.5px; width: 16px; height: 3px; background: currentColor; transition: transform 0.25s var(--ease); }
+.faq summary i::after { transform: rotate(90deg); }
+.faq details[open] { background: var(--accent); color: var(--accent-ink); }
+.faq details[open] summary i::after { transform: rotate(0); }
+.faq .ans { padding: 0 24px 22px; max-width: 52ch; font-size: var(--step-body); line-height: 1.6; }
+.faq .ans a { font-weight: 700; }
+
+/* ---------- 마지막: 첫걸음이 열려 있어요 ---------- */
+.try { position: relative; min-height: 90svh; background: var(--accent); color: var(--accent-ink); display: grid; grid-template-columns: repeat(12, 1fr); gap: 24px; padding: 40px var(--m); align-items: center; }
+.try .close { grid-column: 1 / span 7; align-self: end; display: grid; gap: 16px; padding-bottom: 8px; }
+.try h2 { font-size: clamp(2.5rem, 1.2rem + 4.4vw, 5rem); line-height: 1.05; letter-spacing: -0.04em; }
+.try .close p { font-size: var(--step-body); max-width: 38ch; }
+.dialog { grid-column: 8 / span 4; background: #fff; color: #17202a; border-radius: 12px; padding: 22px; display: grid; gap: 14px; box-shadow: 0 18px 50px rgba(0, 0, 0, 0.25); /* taste-skill-ignore */ max-width: 460px; border: 0; }
+.dialog h3 { font-size: 15px; font-weight: 800; letter-spacing: -0.03em; }
+.dialog label.f { display: grid; gap: 4px; font-size: 14px; color: #6a7090; }
+.dialog input[type='text'] { height: 42px; padding: 0 12px; border-radius: 8px; border: 1px solid #c9cfdf; /* taste-skill-ignore */ font: inherit; font-size: 15px; color: #17202a; background: #fff; }
+.preview { display: flex; align-items: center; gap: 10px; padding: 10px 12px; background: #f0f2fa; border-radius: 8px; font-weight: 800; font-size: 15px; letter-spacing: -0.02em; min-height: 54px; }
+.preview .lg { flex: none; width: 32px; height: 32px; border-radius: 9px; background: #2b3e95; display: grid; place-items: center; }
+.preview .lg svg { width: 19px; height: 19px; }
+.dialog .go { display: grid; place-items: center; height: 50px; border-radius: 8px; background: var(--accent); color: #fff; font-weight: 800; font-size: 15px; text-decoration: none; transition: transform 0.18s var(--ease); }
+.dialog .go:hover { transform: translateY(-2px); }
+.dialog .sub { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-size: 14px; color: #4a5070; }
+.dialog .sub a { color: var(--accent); font-weight: 700; }
+
+/* ---------- 끝: 타일 ---------- */
+footer { padding: 8px; background: var(--bg); display: grid; gap: 8px; }
+.ft-top { display: grid; grid-template-columns: repeat(12, 1fr); gap: 8px; }
+.ft-top > div { min-height: 220px; padding: 22px; background: var(--surface); border-radius: var(--radius); display: flex; flex-direction: column; justify-content: space-between; gap: 12px; }
+.ft-top .st p { font-size: var(--step-lead); }
+.ft-top .st { grid-column: span 4; font-size: 1.5rem; font-weight: 700; letter-spacing: -0.035em; line-height: 1.25; }
+.ft-top .st small { font-size: 14px; font-weight: 400; color: var(--muted); letter-spacing: 0; }
+.ft-top .nv { grid-column: span 3; background: var(--tone-1); }
+.ft-top .nv ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: 1rem; font-weight: 600; }
+.ft-top .nv a { text-decoration: none; }
+.ft-top .nv a:hover { color: var(--accent); }
+.ft-top .lc { grid-column: span 2; background: var(--tone-2); font-size: var(--step-body); font-weight: 700; }
+.ft-top .lc small { display: block; font-weight: 400; color: var(--muted); font-size: 14px; margin-top: 4px; }
+.ft-top .ml { grid-column: span 3; background: var(--tone-3); font-size: var(--step-body); font-weight: 700; }
+.ft-top .ml a { text-decoration: none; word-break: break-all; }
+.ft-bot { display: grid; grid-template-columns: repeat(12, 1fr); gap: 8px; }
+.ft-bot .big { grid-column: span 8; min-height: 320px; background: var(--ink); color: #fff; border-radius: var(--radius); display: grid; place-items: center; font-weight: 800; letter-spacing: -0.04em; font-size: var(--step-mark); line-height: 1.05; padding: 20px; text-align: center; }
+.ft-bot .inv { grid-column: span 4; min-height: 320px; background: var(--accent); color: #fff; border-radius: var(--radius); padding: 24px; display: flex; flex-direction: column; justify-content: space-between; text-decoration: none; font-size: var(--step-lead); font-weight: 700; letter-spacing: -0.035em; line-height: 1.2; transition: background 0.2s; }
+.ft-bot .inv:hover { background: #0a5e68; }
+.ft-bot .inv svg { width: 52px; height: 52px; align-self: flex-end; transition: transform 0.25s var(--ease); }
+.intro-links { display: flex; gap: 8px; flex-wrap: wrap; }
+.il .ext { width: 1.1em; height: 1.1em; margin-left: 0.45em; flex: none; }
+#shotSeg { width: 100%; flex-wrap: nowrap; } #shotSeg button { flex: 1 1 0; padding: 0 12px; }
+.il { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 0 1.6em; border-radius: 10px; font-weight: 800; font-size: 16px; letter-spacing: -0.03em; text-decoration: none; color: #fff; transition: transform 0.18s var(--ease), filter 0.18s; }
+.il-ch { background: #1f5fe0; } .il-dp { background: #c8580c; }
+.il:hover { filter: brightness(0.9); } .il:active { transform: scale(0.97); }
+.ft-split { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.sp { min-height: 220px; border-radius: var(--radius); padding: 24px; display: flex; flex-direction: column; justify-content: space-between; text-decoration: none; color: #fff; font-weight: 800; font-size: clamp(1.5rem, 1rem + 2.2vw, 3rem); letter-spacing: -0.04em; line-height: 1.1; transition: filter 0.2s; }
+.sp-ch { background: #1f5fe0; } .sp-dp { background: #c8580c; }
+.sp:hover { filter: brightness(0.9); }
+.sp svg { width: 52px; height: 52px; align-self: flex-end; transition: transform 0.25s var(--ease); }
+.sp:hover svg { transform: translate(4px, -4px); }
+@media (max-width: 640px) { .ft-split { grid-template-columns: 1fr; } .sp { min-height: 150px; } }
+.ft-bot .inv:hover svg { transform: translate(4px, -4px); }
+
+/* ---------- 나타남 ---------- */
+.js .rv { opacity: 0; transform: translateY(24px); transition: opacity 0.7s var(--ease), transform 0.7s var(--ease); transition-delay: calc(var(--d, 0) * 80ms); }
+.js .rv.in { opacity: 1; transform: none; }
+
+/* ---------- 태블릿·휴대폰 ---------- */
+@media (pointer: coarse) { .seg button, .att-row, .cert-act button { min-height: 44px; } .dot { width: 46px; } }
+@media (max-width: 1100px) {
+	.cols4 { grid-template-columns: repeat(2, 1fr); gap: 40px 20px; }
+	.board { grid-template-columns: repeat(2, 1fr); }
+	.tile.head { grid-column: span 2; min-height: 180px; }
+	.fields { grid-template-columns: repeat(2, 1fr); }
+	.field { min-height: 70svh; }
+	.ft-top .st { grid-column: span 6; } .ft-top .nv { grid-column: span 6; } .ft-top .lc { grid-column: span 6; } .ft-top .ml { grid-column: span 6; }
+	.ft-bot .big { grid-column: span 12; min-height: 200px; } .ft-bot .inv { grid-column: span 12; min-height: 180px; }
+}
+@media (max-width: 900px) {
+	.bar nav a:not(.btn) { display: none; }
+	.bar .mark { font-size: 13px; letter-spacing: -0.05em; } .bar { gap: 8px; } .bar .btn { padding: 0 0.8em; font-size: 14px; }
+	.hero { height: 260svh; }
+	.stage { --fw: calc(100vw - 32px); --fh: calc(var(--fw) * 3 / 4); display: flex; flex-direction: column; justify-content: center; padding-top: 56px; }
+	.hero h1 { position: static; inset: auto; display: flex; flex-direction: column; font-size: 8.4vw; gap: 4px; padding: 0 var(--m); }
+	.hero h1 > span { position: static; transform: none; }
+	.hero h1 > .r { align-self: flex-end; }
+	.reel-window { position: relative; left: auto; top: auto; transform: none; margin: 14px auto 0; height: calc(var(--fh) + 56px); }
+	.reel { padding-top: 28px; gap: 12px; }
+	.hero-sub { position: static; padding: 14px var(--m) 0; font-size: 1rem; max-width: none; }
+	.hero-act { position: static; padding: 12px var(--m) 0; }
+	.hint { display: none; }
+	.att { grid-template-columns: 1fr; grid-template-rows: auto auto; overflow: auto; }
+	.att-side { flex-direction: row; align-items: center; justify-content: space-between; padding: 8px 12px; }
+	.att-list { padding: 8px 10px; }
+	.att-list h3 { margin-bottom: 2px; }
+	.att-row { min-height: 26px; }
+	.att-save, .att-side .bar2 { display: none; }
+	.row { grid-template-columns: 1fr; gap: 24px; }
+	.row .say, .row .do, .row.alt .say, .row.alt .do, .row.wide .do, .row.narrow .do, .row.alt.narrow .do, .row.alt.wide .say, .row.alt.wide .do { grid-column: 1; grid-row: auto; }
+	.story-grid { grid-template-columns: 1fr; gap: 16px; }
+	.story-stage { grid-column: 1; position: static; grid-template-columns: 1fr 1fr; gap: 8px; order: 2; }
+	.story-text { grid-column: 1; display: contents; }
+	.story-text h2 { order: 1; max-width: none; }
+	.story-text ol { order: 3; display: grid; gap: 8px; margin-top: 8px; }
+	.story-text li { min-height: 0; opacity: 0.55; padding: 14px 16px; background: var(--tone-2); border-radius: var(--radius); }
+	.story-text li.on { opacity: 1; background: #fff; transform: none; }
+	.story-text li b { font-size: 20px; }
+	.story-text li small { font-size: 15px; margin-top: 6px; }
+	.pcard dl > div { grid-template-columns: 1fr; gap: 0; padding: 4px 6px; }
+	.pcard .tail { display: none; }
+	.viewer { grid-template-columns: 1fr; }
+	.viewer-main, .thumbs { grid-column: 1; }
+	.viewer-main { grid-row: 1; }
+	.thumbs { grid-row: 2; }
+	.thumbs { grid-template-columns: repeat(2, 1fr); }
+	.thumb { grid-template-columns: 56px 1fr; font-size: 0.875rem; }
+	.thumb img { width: 56px; }
+	.fields { grid-template-columns: 1fr; }
+	.field { min-height: 0; gap: 28px; padding: 28px 16px; }
+	.field .card { margin-top: 0; max-width: none; }
+	.faq { grid-template-columns: 1fr; }
+	.faq h2, .faq-list { grid-column: 1; position: static; }
+	.faq summary { font-size: 1.125rem; }
+	.try { grid-template-columns: 1fr; min-height: 90svh; padding-block: 36px; }
+	.try .close, .dialog { grid-column: 1; }
+	.try h2 { font-size: 9.4vw; }
+	.dialog { max-width: none; }
+}
+@media (max-width: 600px) {
+	:root { --step-state: 1.375rem; --step-lead: 1.125rem; }
+	.cols4 { grid-template-columns: repeat(2, 1fr); font-size: 0.875rem; }
+	.board { grid-template-columns: repeat(2, 1fr); gap: 6px; }
+	.tile { min-height: 180px; padding: 16px; font-size: 18px; }
+	.bk-tiles { grid-template-columns: repeat(4, 1fr); }
+	.perm ul { grid-template-columns: 1fr; }
+	.dots { gap: 2px; padding-inline: 10px; }
+	.ft-top > div { grid-column: span 12 !important; min-height: 150px; }
+}
+@media (prefers-reduced-motion: reduce) {
+	html { scroll-behavior: auto; }
+	.js .rv { opacity: 1; transform: none; transition: none; }
+	* { animation: none !important; }
+	.btn, .thumb, .tile, .field .card { transition: none; }
+	.hero { height: auto; }
+	.stage { position: relative; height: auto; min-height: 100svh; }
+	.story-stage { position: relative; top: 0; }
+}
+</style>
+</head>
+<body>
+
+<header class="bar">
+	<a class="mark" href="#top" aria-label="맨 위로">교회 <span class="c-ch">교적 관리</span>와 <span class="c-dp">부서 관리</span>를 한 번에</a>
+	<nav aria-label="주 메뉴">
+		<a href="#frag">움직여 보기</a>
+		<a href="#screens">실제 화면</a>
+		<a href="#how">설치</a>
+		<a href="#faq">FAQ</a>
+		<a class="btn" href="#try">데모 구경하기</a>
+	</nav>
+</header>
+
+<main id="top">
+
+<!-- 첫 화면 -->
+<section class="hero" id="hero">
+	<div class="stage" id="stage">
+		<h1><span class="l">교회 <span class="c-ch">교적</span>과 <span class="c-dp">부서</span>를</span><span class="r">한 번에 관리해요</span></h1>
+		<div class="reel-window">
+			<div class="reel" id="reel">
+				<div class="frame">
+					<div class="ui att" data-ui id="att1">
+						<div class="att-list">
+							<h3>소그룹 출석 체크<small>11월 1일 주일</small></h3>
+							<button type="button" class="att-row" aria-pressed="true"><span class="bx"></span><span class="nm">김인도</span><span class="sb">리더</span></button>
+							<button type="button" class="att-row" aria-pressed="true"><span class="bx"></span><span class="nm">박두리</span><span class="sb">집사</span></button>
+							<button type="button" class="att-row" aria-pressed="false"><span class="bx"></span><span class="nm">이하나</span><span class="sb">권사</span></button>
+							<button type="button" class="att-row" aria-pressed="true"><span class="bx"></span><span class="nm">최은서</span><span class="sb"></span></button>
+							<button type="button" class="att-row" aria-pressed="false"><span class="bx"></span><span class="nm">정민수</span><span class="sb"></span></button>
+						</div>
+						<div class="att-side">
+							<div class="big"><span id="attN">3</span><i>/ 5명</i></div>
+							<div class="bar2"><i id="attBar"></i></div>
+							<small id="attMsg">이름을 눌러 보세요</small>
+							<button type="button" class="att-save" id="attSave">저장</button>
+						</div>
+					</div>
+				</div>
+				<div class="frame"><img src="img/cm-members.jpg" width="1360" height="860" style="--vb:inset(44.19% 54.41% 20.93% 6.62%);--vbm:inset(44.19% 48.5% 3% 7%)" alt="교적 관리의 교인 목록 화면. 검색 조건과 교인 목록이 보입니다." /><span class="tag">교적 관리 · 교인 목록</span></div>
+				<div class="frame"><img src="img/dm-attendance.jpg" width="1360" height="860" style="--vb:inset(33.14% 41.18% 31.98% 20.96%);--vbm:inset(33.14% 41.2% 21.98% 21%)" alt="부서 관리의 출석 체크 화면. 출석·온라인·결석 인원과 학생별 버튼이 보입니다." /><span class="tag">부서 관리 · 출석 체크</span></div>
+				<div class="frame">
+					<div class="link-diagram" data-ui>
+						<div class="c ch"><b>교인 카드</b>김하늘<br /><small>교적 관리</small></div>
+						<svg viewBox="0 0 70 70" aria-hidden="true"><path d="M8 24h46M42 12l12 12-12 12" fill="none" stroke="#1f3038" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" /><path d="M62 46H16M28 34L16 46l12 12" fill="none" stroke="#0d7480" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" /></svg>
+						<div class="c dm"><b>학생 카드</b>김하늘<br /><small>부서 관리</small></div>
+					</div>
+				</div>
+			</div>
+		</div>
+		<p class="hero-sub"><span class="c-ch">교적 관리</span> <small class="pn">(ch-manage)</small> 와 <span class="c-dp">부서 관리</span> <small class="pn">(dep-manage)</small>. 교회가 자기 호스팅에 직접 설치해서 쓰는 무료 웹 프로그램이에요. <small class="pn">(요청 시 설치도 직접 해드려요.)</small></p>
+		<p class="hint" id="hint">아래로 내리면 화면이 넘어가요</p>
+	</div>
+</section>
+
+<!-- 소개 -->
+<section class="section intro" aria-labelledby="introTitle">
+	<h2 class="sr" id="introTitle">어떤 프로그램인가요</h2>
+	<p class="lead rv"><span class="c-ch">교적 관리</span>는 교인 명단, 출석, 심방, 증명서를 맡고, <span class="c-dp">부서 관리</span>는 유치부부터 청년부까지 맡아요. 둘 다 무료이고, 우리 교회 호스팅에 직접 설치해요.</p>
+	<div class="cols4">
+		<p class="rv" style="--d:1"><b>누가 쓰나요.</b> 교인 명단을 맡은 교역자와 교적 담당자, 부서를 이끄는 목사님과 전도사님, 그리고 부서 교사와 소그룹 인도자가 써요. 등급마다 보이는 화면이 달라서, 꼭 필요한 사람에게 꼭 필요한 만큼만 열려요.</p>
+		<p class="rv" style="--d:2"><b>무엇을 하나요.</b> 교인 카드와 세대, 주일 출석과 소그룹 출석률, 심방 기록과 캘린더, 교회 조직표, 증명서와 요람 출력을 해요. <span class="c-dp">부서 관리</span>는 학생·교사 명단, 출석, 새가족 정착, 기도 제목, 행사 참가, 연간 계획을 맡아요.</p>
+		<p class="rv" style="--d:3"><b>어디에 두나요.</b> 교회가 이미 쓰는 카페24 같은 웹호스팅에 올려요. 교인 정보는 교회 밖의 다른 서비스로 나가지 않고, 모든 조회와 수정은 접속기록에 남아요. 서버 한 곳에 여러 교회가 섞이지 않아요.</p>
+		<p class="rv" style="--d:4"><b>어떻게 시작하나요.</b> 내려받은 파일을 호스팅에 올리고, 설치 화면에서 교회 이름과 관리자 계정을 넣으면 끝이에요. 사용법은 프로그램 안의 매뉴얼에 화면 순서대로 들어 있고, 먼저 데모로 둘러볼 수도 있어요.</p>
+	</div>
+</section>
+
+<!-- 눌러 보는 조각들 -->
+<section class="section frag" id="frag" aria-labelledby="fragTitle">
+	<h2 id="fragTitle" class="rv">눌러 보세요, 이렇게 움직여요</h2>
+
+	<div class="row">
+		<div class="say rv"><h3>기록하지 않은 주일은 결석이 아니에요</h3><p>출석률은 출석을 기록한 주일만으로 계산해요. 못 적은 주일 때문에 성도의 출석률이 깎이지 않아요.</p></div>
+		<div class="do rv" style="--d:1"><div class="stagebg"><div class="ui" data-ui id="dotsBox">
+			<div class="dots" id="dots" role="group" aria-label="8주 출석 기록"></div>
+			<div class="legend"><span>출석</span><span>결석</span><span>기록 없음</span></div>
+			<div class="rate"><div class="n"><span id="rateN">83</span>%<small>출석률</small></div><div class="cmp" id="rateCmp"></div></div>
+		</div></div></div>
+	</div>
+
+	<div class="row alt wide">
+		<div class="say rv"><h3>등급에 따라 보이는 화면이 달라요</h3><p>최고관리자가 가입을 승인하면서 등급을 정해요. 소그룹 인도자는 휴대폰으로 자기 소그룹 출석만 체크해요.</p></div>
+		<div class="do rv" style="--d:1"><div class="stagebg b2"><div class="ui perm" data-ui>
+			<div class="seg" id="roleSeg" role="group" aria-label="등급 고르기"></div>
+			<ul id="roleList"></ul>
+			<p class="note" id="roleNote"></p>
+		</div></div></div>
+	</div>
+
+	<div class="row narrow">
+		<div class="say rv"><h3>증명서 번호는 서버가 겹치지 않게</h3><p>인쇄하는 그 순간 번호가 정해지고, 누가 언제 무엇을 발급했는지 대장에 남아요.</p></div>
+		<div class="do rv" style="--d:1"><div class="stagebg b3"><div class="ui cert" data-ui>
+			<div class="cert-paper"><div class="no" id="certNo">제 2026-001 호</div><h4>교인증명서</h4><p>위 사람은 본 교회에 등록된 교인임을 증명합니다.</p></div>
+			<div class="cert-act"><button type="button" id="certBtn">발급(인쇄)</button><span style="font-size:13px;color:#6a7090">누를 때마다 번호가 하나씩 올라가요</span></div>
+			<ul class="ledger" id="ledger"></ul>
+		</div></div></div>
+	</div>
+
+	<div class="row alt">
+		<div class="say rv"><h3>백업은 알아서, 되살리기는 한 번에</h3><p>주기를 정해 두면 서버가 알아서 백업해요. 사진과 사용자, 접속 기록까지 파일 하나로 묶여요.</p></div>
+		<div class="do rv" style="--d:1"><div class="stagebg"><div class="ui bk" data-ui>
+			<div class="seg" id="bkSeg" role="group" aria-label="백업 주기"></div>
+			<div class="bk-tiles" id="bkTiles"></div>
+			<p class="bk-foot" id="bkFoot"></p>
+		</div></div></div>
+	</div>
+
+	<div class="row wide">
+		<div class="say rv"><h3>오래된 인적사항은 정해진 때 지워요</h3><p>전출·별세·제적 뒤 정한 기간이 지나면 연락처와 주소는 지우고, 이름과 세례 같은 교회 기록은 남겨요.</p></div>
+		<div class="do rv" style="--d:1"><div class="stagebg b2"><div class="ui ret" data-ui>
+			<div class="ret-lab"><span>전출·별세·제적 뒤</span><b id="retY">5년</b></div>
+			<input type="range" id="retRange" min="1" max="10" value="5" aria-label="몇 년 뒤에 인적사항을 지울지" />
+			<div class="ret-bar"><div class="keep" id="retKeep"><b>보관 기간</b><span id="retKeepT">5년</span></div><div class="del"><b>그 뒤</b>인적사항 삭제 · 교회 기록은 보관</div></div>
+			<p class="ret-note">지우기 전에 그때의 자료가 서버에 한 번 보관돼서, 잘못 지웠을 때 되살릴 수 있어요.</p>
+		</div></div></div>
+	</div>
+
+	<div class="row alt narrow">
+		<div class="say rv"><h3>필요한 기능만 켜요</h3><p>문자 보내기나 사진·녹음 분석은 교회가 자기 키를 넣을 때만 켜져요. 켜지 않으면 그 버튼은 화면에 나타나지 않아요.</p></div>
+		<div class="do rv" style="--d:1"><div class="stagebg b3"><div class="ui opt" data-ui>
+			<div class="opt-tb" id="optTb"></div>
+			<button type="button" class="tog" id="togSms" aria-pressed="false"><span>문자 발송<small>솔라피 키를 넣으면</small></span><span class="sw"></span></button>
+			<button type="button" class="tog" id="togAi" aria-pressed="false"><span>사진·녹음 분석<small>구글 Gemini 키를 넣으면</small></span><span class="sw"></span></button>
+		</div></div></div>
+	</div>
+</section>
+
+<!-- 한 쌍 (고정 이야기) -->
+<section class="story" id="pair" aria-labelledby="pairTitle">
+	<div class="story-grid">
+		<div class="story-stage" id="storyStage" data-step="0">
+			<div class="link-arrow" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 12h16M13 6l6 6-6 6" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" /></svg></div>
+			<div class="ui pcard ch" data-ui>
+				<header>교적 관리 · 교인 카드</header>
+				<dl>
+					<div><dt>이름</dt><dd>김하늘</dd></div>
+					<div class="row-ph"><dt>휴대폰</dt><dd class="ph"><span class="old">010-1234-5678</span><span class="new">010-9876-5432</span></dd></div>
+					<div class="row-dp"><dt>교육부서</dt><dd class="dp"><span class="old">유초등부</span><span class="new">중고등부</span></dd></div>
+					<div class="row-at at-read"><dt>부서 출석</dt><dd><div class="mini-dots" aria-hidden="true"><i></i><i></i><i class="x"></i><i></i><i></i><i></i><i class="x"></i><i></i></div></dd></div>
+				</dl>
+				<p class="tail">인적사항은 여기가 주인이에요.</p>
+			</div>
+			<div class="ui pcard dm" data-ui>
+				<header>부서 관리 · 학생 카드</header>
+				<dl>
+					<div><dt>이름</dt><dd>김하늘</dd></div>
+					<div class="row-ph"><dt>연락처</dt><dd class="ph"><span class="old">010-1234-5678</span><span class="new">010-9876-5432</span></dd></div>
+					<div class="row-dp"><dt>부서·학년</dt><dd class="dp"><span class="old">유초등부 · 6학년</span><span class="new">중고등부 · 중1</span></dd></div>
+					<div class="row-at"><dt>출석</dt><dd><div class="mini-dots" aria-hidden="true"><i></i><i></i><i class="x"></i><i></i><i></i><i></i><i class="x"></i><i></i></div></dd></div>
+				</dl>
+				<p class="tail">부서와 출석은 여기가 주인이에요.</p>
+			</div>
+		</div>
+		<div class="story-text">
+			<h2 id="pairTitle">두 프로그램은 한 쌍이에요</h2>
+			<ol id="storyList">
+				<li data-n="1"><b>인적사항은 교적에서 한 번만 고쳐요</b><small>이름·연락처·주소가 연결된 학생과 교사에게 바로 맞춰져요.</small></li>
+				<li data-n="2"><b>출석은 부서에서 읽어 와요</b><small><span class="c-dp">부서 관리</span>의 출석이 교적 카드와 교육부서 통계에 나타나요.</small></li>
+				<li data-n="3"><b>승급하면 교육부서가 따라와요</b><small>학생의 부서가 바뀌면 교적의 교육부서도 한 번에 맞춰요.</small></li>
+			</ol>
+		</div>
+	</div>
+</section>
+
+<!-- 실제 화면 -->
+<section class="section shots" id="screens" aria-labelledby="shotsTitle">
+	<h2 id="shotsTitle" class="rv">실제 화면이에요</h2>
+	<div class="shots-top rv">
+		<p>가상의 교인 자료로 찍은 화면이에요. 이름과 연락처는 모두 만들어 낸 것이에요.</p>
+		<div class="intro-links"><a class="il il-ch" href="https://ch-manage.pages.dev/" target="_blank" rel="noopener">교적 관리 소개<svg class="ext" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" /></svg></a><a class="il il-dp" href="https://dep-manage.pages.dev/" target="_blank" rel="noopener">부서 관리 소개<svg class="ext" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" /></svg></a></div>
+		<div class="seg" id="shotSeg" role="group" aria-label="프로그램 고르기"><button type="button" aria-pressed="true" data-k="cm">교적 관리 화면 보기</button><button type="button" aria-pressed="false" data-k="dm">부서 관리 화면 보기</button></div>
+	</div>
+	<div class="viewer">
+		<div class="viewer-main rv"><a id="shotLink" href="https://byraju.mycafe24.com/cm/?demo=1" target="_blank" rel="noopener"><img id="shotImg" src="img/cm-dashboard.jpg" width="1360" height="860" alt="" /></a><p id="shotCap"></p></div>
+		<div class="thumbs rv" id="thumbs" style="--d:1"></div>
+	</div>
+</section>
+
+<!-- 설치 -->
+<section class="how" id="how" aria-labelledby="howTitle">
+	<div class="how-top"><h2 id="howTitle" class="rv">설치는 네 걸음이에요</h2><p class="rv" style="--d:1">파일 올리기, 설치 주소 열기, 정보 넣기, 로그인. 이것이 전부예요. 요청하시면 설치도 직접 해드려요.</p></div>
+	<div class="fields">
+		<div class="field">
+			<div class="ui card" data-ui><div class="head">내 컴퓨터 → 호스팅 /cm</div><div class="files"><div><span>index.html</span><span>올림</span></div><div><span>_app</span><span>올림</span></div><div><span>api</span><span>올림</span></div><div><span>install</span><span>올림</span></div></div><div class="meter"><i></i></div></div>
+			<p class="say2">먼저 파일을<br />올려요.</p>
+		</div>
+		<div class="field">
+			<div class="ui card" data-ui><div class="addr"><div class="url">https://내주소<b>/cm/install/</b></div><div class="ok">환경 점검: 모두 통과</div></div></div>
+			<p class="say2">그다음 설치<br />주소를 열어요.</p>
+		</div>
+		<div class="field">
+			<div class="ui card" data-ui><div class="head">교회 정보</div><div class="form"><label>교회 이름<span class="v">은혜교회</span></label><label>큰 모임 이름<span class="v">공동체</span></label><label>관리자 아이디<span class="v">admin</span></label></div></div>
+			<p class="say2">교회 이름과<br />관리자를 넣어요.</p>
+		</div>
+		<div class="field">
+			<div class="ui card" data-ui><div class="login"><span class="ic"><svg viewBox="0 0 24 24"><path d="M10 3h4v7h7v4h-7v7h-4v-7H3v-4h7z" fill="#fff" /></svg></span><b>은혜교회 교적 관리</b><span class="v">아이디</span><span class="v">비밀번호</span><span class="go">로그인</span></div></div>
+			<p class="say2">끝나면<br />로그인해요.</p>
+		</div>
+	</div>
+</section>
+
+<!-- 정직한 이야기 -->
+<section class="proof" aria-labelledby="proofTitle">
+	<div class="board">
+		<div class="tile head"><h2 id="proofTitle">한 눈에 보기</h2><small style="color:#d8f1f3">좋은 점만이 아니라 알아 두실 점도 함께 적었어요.</small></div>
+		<div class="tile">무료예요. 소스도 공개되어 있어요.<small>AGPL-3.0 라이선스. 호스팅 비용만 들어요.</small></div>
+		<div class="tile">교인 정보는 교회 호스팅 안에만 있어요.<small>로그인해야 볼 수 있고, 권한은 서버가 매번 확인해요.</small></div>
+		<div class="tile">모든 조회와 수정은 접속기록에 남아요.<small>누가 언제 무엇을 했는지 최고관리자가 볼 수 있어요.</small></div>
+		<div class="tile">백업과 되살리기가 프로그램 안에 있어요.<small>자동 백업과 오래된 인적사항 정리도 있어요.</small></div>
+		<div class="tile">사용법이 프로그램 안에 들어 있어요.<small>두 프로그램 모두 화면 순서대로 쓴 매뉴얼이 있어요.</small></div>
+		<div class="tile">문자 보내기와 AI 분석도 사용 가능해요.<small>외부 SMS 발송 업체 연결 및 AI API 키가 필요해요.</small></div>
+		<div class="tile">설치에는 PHP 8.1 이상, Maria DB(MySQL DB), Apache가 필요해요.<small>카페24 같은 일반 웹호스팅에서 확인했어요.</small></div>
+	</div>
+</section>
+
+<!-- 질문 -->
+<section class="faq" id="faq" aria-labelledby="faqTitle">
+	<h2 id="faqTitle">자주 묻는 질문<small class="pn" style="display:block;margin-top:6px;letter-spacing:0">(FAQ)</small></h2>
+	<div class="faq-list">
+		<details name="faq"><summary>정말 무료인가요?<i></i></summary><div class="ans">네, 무료예요. GNU AGPL-3.0 라이선스로 공개되어 있어서 누구나 설치해서 쓸 수 있어요. 웹호스팅 비용은 교회가 따로 내야 하고, 문자나 AI 분석은 각 서비스에 직접 요금을 내요.</div></details>
+		<details name="faq"><summary>어디에 설치하나요?<i></i></summary><div class="ans">PHP 8.1 이상과 Maria DB(MySQL DB), Apache를 쓰는 일반 웹호스팅이면 돼요. 파일을 올리고 설치 화면을 여는 것이 전부이고, 설치 가이드 PDF가 그림과 함께 순서를 알려 줘요.</div></details>
+		<details name="faq"><summary>교인 정보는 안전한가요?<i></i></summary><div class="ans">교인 정보는 교회가 직접 설치한 호스팅 안에만 있어요. 로그인하지 않으면 볼 수 없고, 등급별 권한은 화면이 아니라 서버가 요청마다 확인해요. 열람·수정·내려받기는 접속기록에 남고, 백업 파일은 최고관리자만 받을 수 있어요.</div></details>
+		<details name="faq"><summary>두 프로그램을 꼭 같이 써야 하나요?<i></i></summary><div class="ans">아니요, 따로 써도 되고 하나를 쓰다가 나중에 다른 하나를 추가해도 돼요. 같은 데이터베이스에 둘 다 설치하면 학생·교사를 교인과 연결해서, 인적사항은 교적에서 한 번만 고치면 돼요.</div></details>
+		<details name="faq"><summary>휴대폰에서도 쓸 수 있나요?<i></i></summary><div class="ans">네. 아래쪽 탭으로 쓰는 휴대폰 화면이 따로 있고, 소그룹 인도자는 휴대폰으로 자기 소그룹의 출석만 간단히 체크할 수 있어요.</div></details>
+		<details name="faq"><summary>기존 엑셀 명단은 어떻게 하나요?<i></i></summary><div class="ans">부서 관리는 엑셀 양식을 내려받아 채운 뒤 한꺼번에 올릴 수 있어요. 미리보기에서 문제가 있는 줄을 알려 주고, 이미 있는 사람은 건너뛰어요. 교적은 명단을 필요한 칸만 골라 엑셀로 내려받을 수 있어요.</div></details>
+		<details name="faq"><summary>실수로 지우거나 고장 나면요?<i></i></summary><div class="ans">백업 파일이나 서버에 보관된 백업으로 되살릴 수 있어요. 되살리기 직전의 자료도 자동으로 한 번 더 보관돼서, 잘못 되살려도 되돌릴 수 있어요. 가끔은 백업 파일을 내 컴퓨터에도 받아 두세요.</div></details>
+		<details name="faq"><summary>새 버전은 어떻게 바꾸나요?<i></i></summary><div class="ans">먼저 백업을 받고, 새 파일을 같은 위치에 덮어쓴 뒤, 설치 주소를 한 번 열면 끝이에요. 교인 자료와 설정은 그대로 남아요. 열지 않으면 로그인할 때 열라고 안내가 나와요.</div></details>
+	</div>
+</section>
+
+<!-- 첫걸음 -->
+<section class="try" id="try" aria-labelledby="tryTitle">
+	<div class="close"><h2 id="tryTitle">우리 교회도 <span class="c-ch">교적</span>과<br /><span class="c-dp">부서 관리</span>를 한 번에</h2><p>데모는 로그인 없이 바로 열려요. 모든 화면을 둘러볼 수 있고, 저장하거나 바꿀 수는 없어요.</p></div>
+	<form class="ui dialog" data-ui id="dialog" onsubmit="return false">
+		<h3>어느 쪽부터 볼까요</h3>
+		<div class="seg" id="pickSeg" role="group" aria-label="프로그램 고르기"><button type="button" aria-pressed="true" data-k="cm">교적 관리</button><button type="button" aria-pressed="false" data-k="dm">부서 관리</button></div>
+		<label class="f" for="churchName">우리 교회 이름을 넣어 보세요<input type="text" id="churchName" value="은혜교회" maxlength="14" autocomplete="off" /></label>
+		<div class="preview" aria-live="polite"><span class="lg"><svg viewBox="0 0 24 24"><path d="M10 3h4v7h7v4h-7v7h-4v-7H3v-4h7z" fill="#fff" /></svg></span><span id="pvName">은혜교회 교적 관리</span></div>
+		<a class="go" id="goDemo" href="https://byraju.mycafe24.com/cm/?demo=1" target="_blank" rel="noopener">데모 구경하기</a>
+		<div class="sub"><span>체험용 ID <b>demo</b> · PW <b>1234</b></span><a id="goDown" href="https://github.com/byraju-hub/ch-manage/releases/latest" target="_blank" rel="noopener">무료로 내려받기</a></div>
+	</form>
+</section>
+
+</main>
+
+<footer>
+	<div class="ft-top">
+		<div class="st"><p>교회가 직접 설치해서 쓰는 무료 웹 프로그램이에요.<small class="pn" style="display:block;margin-top:4px">(요청 시 직접 설치 해드려요.)</small></p><small>GNU AGPL-3.0 · 제작 byraju</small></div>
+		<div class="nv"><ul><li><a href="#frag">움직여 보기</a></li><li><a href="#screens">실제 화면</a></li><li><a href="#how">설치</a></li><li><a href="#faq">FAQ</a></li></ul></div>
+		<div class="lc">라이선스<small>누구나 설치하고 고쳐 쓸 수 있어요</small></div>
+		<div class="ml"><span style="display:block;font-size:var(--step-small);font-weight:400;color:var(--muted)">설치 및 사용 문의</span><a href="mailto:byraju@naver.com">byraju@naver.com</a></div>
+	</div>
+	<div class="ft-bot">
+		<div class="big"><span>교회 <span class="c-ch">교적 관리</span>와<br /><span class="c-dp">부서 관리</span>를 한 번에</span></div>
+		<a class="inv" href="https://github.com/byraju-hub" target="_blank" rel="noopener"><span>소스와 새 버전 보기</span><svg viewBox="0 0 52 52" aria-hidden="true"><path d="M12 40L40 12M18 12h22v22" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" /></svg></a>
+	</div>
+	<div class="ft-split">
+		<a class="sp sp-ch" href="https://ch-manage.pages.dev/" target="_blank" rel="noopener"><span>교적 관리 소개</span><svg viewBox="0 0 52 52" aria-hidden="true"><path d="M12 40L40 12M18 12h22v22" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" /></svg></a>
+		<a class="sp sp-dp" href="https://dep-manage.pages.dev/" target="_blank" rel="noopener"><span>부서 관리 소개</span><svg viewBox="0 0 52 52" aria-hidden="true"><path d="M12 40L40 12M18 12h22v22" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" /></svg></a>
+	</div>
+</footer>
+
+<script>
+(() => {
+	const $ = (s, r = document) => r.querySelector(s);
+	const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+	const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+	const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+
+	/* 나타남: 제목 → 글 → 그림 순서로 */
+	if ('IntersectionObserver' in window && !reduce) {
+		const io = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } }), { rootMargin: '0px 0px 25% 0px', threshold: 0 });
+		$$('.rv').forEach((el) => io.observe(el));
+	} else $$('.rv').forEach((el) => el.classList.add('in'));
+
+	/* 첫 화면: 틀이 세로로 넘어가요 */
+	const hero = $('#hero'), reel = $('#reel'), hint = $('#hint');
+	function heroMove() {
+		if (reduce) return;
+		const r = hero.getBoundingClientRect();
+		const total = hero.offsetHeight - innerHeight;
+		const p = clamp(-r.top / total, 0, 1);
+		const f = reel.children[0].offsetHeight, gap = parseFloat(getComputedStyle(reel).gap) || 24;
+		const n = reel.children.length;
+		reel.style.transform = `translateY(${-(p * (n - 1)) * (f + gap)}px)`;
+		if (hint) hint.style.opacity = p > 0.04 ? 0 : 1;
+	}
+
+	/* 출석 체크 조각 */
+	const rows = $$('.att-row'), attN = $('#attN'), attBar = $('#attBar'), attMsg = $('#attMsg'), attSave = $('#attSave');
+	function attUpdate() {
+		const on = rows.filter((r) => r.getAttribute('aria-pressed') === 'true').length;
+		attN.textContent = on; attBar.style.width = (on / rows.length * 100) + '%';
+		attMsg.textContent = on === rows.length ? '모두 나왔어요' : `${rows.length - on}명은 아직이에요`;
+		attSave.disabled = false; attSave.textContent = '저장';
+	}
+	rows.forEach((r) => r.addEventListener('click', () => { r.setAttribute('aria-pressed', r.getAttribute('aria-pressed') === 'true' ? 'false' : 'true'); attUpdate(); }));
+	attSave.addEventListener('click', () => { attMsg.textContent = '출석을 저장했어요'; attSave.textContent = '저장됨'; attSave.disabled = true; });
+	attUpdate();
+
+	/* 기록하지 않은 주일 */
+	const weeks = ['9/7', '9/14', '9/21', '9/28', '10/5', '10/12', '10/19', '10/26'];
+	const init = [1, 1, -1, 0, 1, -1, 1, 1];
+	const dotsEl = $('#dots');
+	weeks.forEach((w, i) => {
+		const b = document.createElement('button');
+		b.type = 'button'; b.className = 'dot'; b.dataset.s = init[i];
+		b.innerHTML = `<i></i><em>${w}</em>`;
+		b.setAttribute('aria-label', `${w} 주일`);
+		b.addEventListener('click', () => { const s = +b.dataset.s; b.dataset.s = s === 1 ? 0 : s === 0 ? -1 : 1; rate(); });
+		dotsEl.appendChild(b);
+	});
+	const label = (s) => (s === 1 ? '출석' : s === 0 ? '결석' : '기록 없음');
+	function rate() {
+		const d = $$('.dot', dotsEl), v = d.map((b) => +b.dataset.s);
+		d.forEach((b, i) => b.setAttribute('aria-label', `${weeks[i]} 주일 ${label(v[i])}`));
+		const att = v.filter((s) => s === 1).length, rec = v.filter((s) => s !== -1).length;
+		$('#rateN').textContent = rec ? Math.round(att / rec * 100) : '-';
+		const naive = Math.round(att / v.length * 100);
+		$('#rateCmp').textContent = rec === v.length ? '모든 주일을 기록했어요' : `기록 없는 ${v.length - rec}주를 결석으로 세면 ${naive}%가 돼요`;
+	}
+	rate();
+
+	/* 등급 */
+	const MENUS = ['교인 목록·교적 카드', `공동체·소그룹`, '주일 출석', '심방', '교회 조직', '통계·명단', '문서 출력', '관리자 설정', '소그룹 출석 체크'];
+	const ROLES = [
+		{ k: '최고관리자', v: ['수정', '수정', '수정', '수정', '수정', '보기', '출력', '모두', '-'], n: '모든 기능과 가입 승인, 등급 정하기, 백업, 외부 서비스 연결까지 할 수 있어요.' },
+		{ k: 'A 전임 교역자', v: ['수정', '수정', '수정', '수정', '수정', '보기', '출력', '-', '-'], n: '교적과 출석을 고치고 문서를 출력해요. 심방은 A 등급만 볼 수 있어요.' },
+		{ k: 'B 교적 관리', v: ['수정', '수정', '수정', '-', '수정', '보기', '출력', '-', '-'], n: '교적을 고치고 문서를 출력해요. 심방 기록은 열리지 않아요.' },
+		{ k: 'C 열람', v: ['보기', '보기', '보기', '-', '보기', '보기', '-', '-', '-'], n: '꼭 필요한 정보를 보기만 해요. 고치거나 내려받을 수 없어요.' },
+		{ k: 'D 소그룹 인도자', v: ['-', '-', '-', '-', '-', '-', '-', '-', '체크'], n: '교적 화면은 열 수 없고, 자기가 인도하는 소그룹의 주일 출석만 휴대폰으로 체크해요.' }
+	];
+	const seg = $('#roleSeg'), list = $('#roleList'), note = $('#roleNote');
+	ROLES.forEach((r, i) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = r.k; b.setAttribute('aria-pressed', i === 1); b.addEventListener('click', () => pickRole(i)); seg.appendChild(b); });
+	MENUS.forEach((m) => { const li = document.createElement('li'); li.innerHTML = `<span>${m}</span><small></small>`; list.appendChild(li); });
+	function pickRole(i) {
+		$$('button', seg).forEach((b, j) => b.setAttribute('aria-pressed', j === i));
+		$$('li', list).forEach((li, j) => { const t = ROLES[i].v[j]; li.classList.toggle('off', t === '-'); $('small', li).textContent = t === '-' ? '볼 수 없어요' : t === '모두' ? '모든 설정' : t === '체크' ? '체크하기' : t; });
+		note.textContent = ROLES[i].n;
+	}
+	pickRole(1);
+
+	/* 증명서 번호 */
+	let cn = 1; const ledger = $('#ledger'), certNo = $('#certNo');
+	const pad = (n) => String(n).padStart(3, '0');
+	$('#certBtn').addEventListener('click', () => {
+		const no = `제 2026-${pad(cn)} 호`;
+		certNo.textContent = no; certNo.classList.add('flash'); setTimeout(() => certNo.classList.remove('flash'), 600);
+		const li = document.createElement('li'); li.innerHTML = `<span>${no}</span><span>교인증명서 · 제출용</span>`; ledger.prepend(li);
+		while (ledger.children.length > 3) ledger.lastChild.remove();
+		cn++;
+		setTimeout(() => { certNo.textContent = `다음 번호 제 2026-${pad(cn)} 호`; }, 900);
+	});
+
+	/* 백업 */
+	const BK = { 매일: { n: 7, f: (i) => (i === 0 ? '오늘' : `${i}일 전`), foot: '매일 03:00 이후 사용 중에 만들고, 최근 30개를 보관해요.' }, 매주: { n: 7, f: (i) => (i === 0 ? '이번 주' : `${i}주 전`), foot: '매주 일요일 03:00 이후 만들고, 최근 30개를 보관해요.' }, 매월: { n: 7, f: (i) => (i === 0 ? '이번 달' : `${i}달 전`), foot: '매달 1일 03:00 이후 만들고, 최근 30개를 보관해요.' } };
+	const bkSeg = $('#bkSeg'), bkTiles = $('#bkTiles'), bkFoot = $('#bkFoot');
+	Object.keys(BK).forEach((k, i) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = k; b.setAttribute('aria-pressed', i === 0); b.addEventListener('click', () => pickBk(k)); bkSeg.appendChild(b); });
+	function pickBk(k) {
+		$$('button', bkSeg).forEach((b) => b.setAttribute('aria-pressed', b.textContent === k));
+		bkTiles.innerHTML = '';
+		for (let i = 0; i < BK[k].n; i++) { const d = document.createElement('div'); d.className = 'bk-tile'; d.innerHTML = `<b>${i === 0 ? '최신' : '백업'}</b>${BK[k].f(i)}`; bkTiles.appendChild(d); }
+		bkFoot.textContent = BK[k].foot;
+	}
+	pickBk('매일');
+
+	/* 인적사항 정리 */
+	const rr = $('#retRange');
+	function ret() { const y = +rr.value; $('#retY').textContent = y + '년'; $('#retKeepT').textContent = y + '년'; $('#retKeep').style.width = (y / 10 * 62 + 18) + '%'; }
+	rr.addEventListener('input', ret); ret();
+
+	/* 선택 기능 */
+	const optTb = $('#optTb'), sms = $('#togSms'), ai = $('#togAi');
+	function opt() {
+		const s = sms.getAttribute('aria-pressed') === 'true', a = ai.getAttribute('aria-pressed') === 'true';
+		const items = [['교인 목록', 1], ['+ 교인 등록', 1], ['문자 보내기', s], ['카드 촬영', a], ['녹음으로 채우기', a]].filter((x) => x[1]);
+		optTb.innerHTML = items.map(([t], i) => `<span class="${i > 1 ? 'on' : ''}">${t}</span>`).join('') + (s || a ? '' : '<em>연결하지 않아서 버튼이 없어요</em>');
+	}
+	[sms, ai].forEach((b) => b.addEventListener('click', () => { b.setAttribute('aria-pressed', b.getAttribute('aria-pressed') !== 'true'); opt(); }));
+	opt();
+
+	/* 한 쌍 (고정 이야기): 왼쪽 틀은 붙어 있고, 오른쪽 글이 지나가면 틀이 바뀌어요 */
+	const stage = $('#storyStage'), items = $$('#storyList li');
+	let manual = matchMedia('(max-width: 900px)').matches;
+	matchMedia('(max-width: 900px)').addEventListener('change', (e) => { manual = e.matches; storyMove(); });
+	function setStep(n) { stage.dataset.step = n; items.forEach((li, i) => li.classList.toggle('on', n === i + 1)); }
+	items.forEach((li, i) => li.addEventListener('click', () => { if (manual) setStep(i + 1); }));
+	function storyMove() {
+		if (manual) return;
+		const mid = innerHeight * 0.5;
+		let step = 0;
+		items.forEach((li, i) => { const r = li.getBoundingClientRect(); if (r.top < mid + 40) step = i + 1; });
+		if (items[0].getBoundingClientRect().top > mid + 40) step = 0;
+		setStep(step);
+	}
+
+	/* 실제 화면 */
+	const SH = {
+		cm: { link: 'https://byraju.mycafe24.com/cm/?demo=1', items: [
+			['cm-dashboard', '대시보드', '처리할 일, 현황, 절기·성례·심방·생일이 한 달력에 모여요.'],
+			['cm-members', '교인 목록', '무엇이든 검색하고, 오른쪽에서 바로 상세를 봐요.'],
+			['cm-group', '소그룹', '모임 출석 추이와 인도자 특이사항, 개인별 출석률이 보여요.'],
+			['cm-attendance', '주일 출석', '이름 옆 스위치를 켜서 주일 출석을 등록해요.'],
+			['cm-stats', '통계', '주일 출석, 소그룹, 임직, 세례를 그래프로 봐요.'],
+			['cm-orgs', '교회 조직표', '위원회와 부서, 맡은 사람을 한 장으로 보고 인쇄해요.'],
+			['cm-manual', '프로그램 매뉴얼', '쓰는 방법이 프로그램 안에 화면 순서대로 들어 있어요.']] },
+		dm: { link: 'https://byraju.mycafe24.com/dm/login?demo=1', items: [
+			['dm-dashboard', '대시보드', '지난 주 출석, 새가족, 생일, 장기 결석과 챙길 심방이 한눈에 보여요.'],
+			['dm-home', '교회 홈', '부서가 여럿이면 부서별 현황을 한 화면에서 비교해요.'],
+			['dm-students', '학생 명단', '반별·학년별로 보고, 사진과 전화·문자 연결이 있어요.'],
+			['dm-attendance', '출석 체크', '출석·온라인·결석을 눌러 정하고 저장해요.'],
+			['dm-stats', '출석률', '기간별·반별 출석률과 오래 빠진 사람을 봐요.'],
+			['dm-newcomers', '새가족 정착', '첫 방문부터 정식 등록까지 단계를 한눈에 봐요.'],
+			['dm-plans', '연간 계획', '행사와 일정을 달력으로 보고 엑셀로 넣어요.'],
+			['dm-prayers', '기도 제목', '기도 중인 제목과 응답받은 제목을 나눠 봐요.']] }
+	};
+	let cur = 'cm', idx = 0;
+	const thumbs = $('#thumbs'), shotImg = $('#shotImg'), shotCap = $('#shotCap'), shotLink = $('#shotLink');
+	function showShot(i) {
+		idx = i; const it = SH[cur].items[i];
+		shotImg.style.opacity = 0;
+		setTimeout(() => { shotImg.src = `img/${it[0]}.jpg`; shotImg.alt = `${cur === 'cm' ? '교적 관리' : '부서 관리'}의 ${it[1]} 화면`; shotImg.style.opacity = 1; }, 120);
+		shotCap.innerHTML = `<b>${it[1]}</b> · ${it[2]}`;
+		shotLink.href = SH[cur].link;
+		$$('.thumb', thumbs).forEach((t, j) => t.setAttribute('aria-pressed', j === i));
+	}
+	function buildThumbs() {
+		thumbs.innerHTML = '';
+		SH[cur].items.forEach((it, i) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'thumb'; b.innerHTML = `<img src="img/${it[0]}.jpg" width="76" height="48" alt="" loading="lazy" /><span>${it[1]}</span>`; b.addEventListener('click', () => showShot(i)); thumbs.appendChild(b); });
+		showShot(0);
+	}
+	$$('#shotSeg button').forEach((b) => b.addEventListener('click', () => { cur = b.dataset.k; $$('#shotSeg button').forEach((x) => x.setAttribute('aria-pressed', x === b)); buildThumbs(); }));
+	buildThumbs();
+
+	/* 마지막: 내 교회 이름 */
+	const nameIn = $('#churchName'), pv = $('#pvName'), goDemo = $('#goDemo'), goDown = $('#goDown');
+	let pick = 'cm';
+	function pvUpdate() { const n = nameIn.value.trim() || '우리 교회'; pv.textContent = n + (pick === 'cm' ? ' 교적 관리' : ' 부서 관리'); }
+	nameIn.addEventListener('input', pvUpdate);
+	$$('#pickSeg button').forEach((b) => b.addEventListener('click', () => {
+		pick = b.dataset.k; $$('#pickSeg button').forEach((x) => x.setAttribute('aria-pressed', x === b));
+		goDemo.href = pick === 'cm' ? 'https://byraju.mycafe24.com/cm/?demo=1' : 'https://byraju.mycafe24.com/dm/login?demo=1';
+		goDown.href = `https://github.com/byraju-hub/${pick === 'cm' ? 'ch-manage' : 'dep-manage'}/releases/latest`;
+		pvUpdate();
+	}));
+	pvUpdate();
+
+	/* 위쪽 줄: 스크롤해도 항상 보여요 (숨기지 않음) */
+
+	/* 스크롤에 맞춰 */
+	let ticking = false;
+	function onScroll() { if (ticking) return; ticking = true; requestAnimationFrame(() => { heroMove(); storyMove(); ticking = false; }); }
+	addEventListener('scroll', onScroll, { passive: true });
+	addEventListener('resize', onScroll);
+	heroMove(); storyMove(); if (manual) setStep(1);
+})();
+</script>
+<script src="/stats/t.js" defer></script>
+</body>
+</html>
