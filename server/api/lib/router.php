@@ -44,7 +44,7 @@ function dispatch(string $path): never
 /** 체험 계정(is_demo)은 보기만 할 수 있다. 로그아웃만 예외이고, 회원 목록은 읽는 것도 막는다. */
 function guard_demo(string $method, string $path): void
 {
-    if ($path === '/auth/login' || $path === '/auth/signup') return;
+    if ($path === '/auth/callback') return;
     $u = current_user();
     if (!$u || (int)($u['is_demo'] ?? 0) !== 1) return;
     if ($method !== 'GET' && $method !== 'HEAD' && $path !== '/auth/logout') {
@@ -55,7 +55,7 @@ function guard_demo(string $method, string $path): void
     }
 }
 
-/** 소그룹 인도자(D 등급, 최고관리자 아님)는 로그인·로그아웃·내 비밀번호·자기 소그룹 출석(/leader)·교회 로고만 쓸 수 있다.
+/** 소그룹 인도자(D 등급, 최고관리자 아님)는 로그인 상태 확인·로그아웃·자기 소그룹 출석(/leader)·교회 로고만 쓸 수 있다.
  *  교적 자료를 받는 주소(/bootstrap, /sync, /files …)는 모두 막는다. */
 function guard_leader(string $method, string $path): void
 {

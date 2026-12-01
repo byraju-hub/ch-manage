@@ -357,6 +357,7 @@ export interface GradeDef {
 }
 export interface AppUser {
 	id: string;
+	account_id?: string | null; // 통합 로그인(raju-auth) 계정 번호
 	name: string;
 	login_id: string;
 	email: string | null;
@@ -364,7 +365,7 @@ export interface AppUser {
 	person_id: string | null; // 교적의 교인과 연결 (교역자 등)
 	status: UserStatus;
 	grade: Grade | null; // 승인 전에는 없음
-	is_super: boolean; // 최고관리자: 회원 승인·등급 지정·등급 설정 (모든 권한)
+	is_super: boolean; // 최고관리자(통합 로그인 최고관리자·교적 책임자): 등급 지정·등급 설정 (모든 권한)
 	is_demo?: boolean; // 체험 계정: 모든 화면을 볼 수 있지만 서버가 보기 외의 요청을 막음
 	requested_at: string;
 	decided_at: string | null;

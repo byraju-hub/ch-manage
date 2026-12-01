@@ -126,11 +126,11 @@ route('POST', '/backup/check', function () {
     json_out(['at' => $info['at'], 'version' => $info['version'], 'schema' => $info['schema'], 'rows' => $info['rows'], 'files' => $info['files'], 'note' => $info['note'] ?? '']);
 });
 
-/** 백업 파일로 지금 자료를 모두 바꾼다. 비밀번호를 한 번 더 확인한다. 끝나면 모두 로그아웃된다. */
+/** 백업 파일로 지금 자료를 모두 바꾼다. 보안 수준 3(지금은 최근 비밀번호 확인)을 요구한다. 끝나면 교적에서 로그아웃된다. */
 route('POST', '/backup/restore', function () {
     $u = require_super();
+    require_level(3);
     $b = body();
-    if (!password_verify((string)($b['password'] ?? ''), (string)$u['password_hash'])) json_fail('invalid_password', '비밀번호가 맞지 않습니다.', 403);
     $path = backup_restore_source($b);
     try {
         $res = backup_restore($path);
@@ -139,7 +139,12 @@ route('POST', '/backup/restore', function () {
         json_fail('restore_failed', '되살리지 못했습니다. ' . $e->getMessage(), 500);
     }
     if (str_starts_with((string)($b['source'] ?? ''), 'upload:')) @unlink($path);
-    // 사용자 목록이 백업 시점으로 바뀌었으므로 이 세션을 끝낸다.
+    // 교적 사용자 줄이 백업 시점으로 바뀌었으므로 raju-auth 계정과 다시 잇고, 이 세션을 끝낸다.
+    try {
+        cm_ra_link_accounts(db(), cm_config()['prefix'], ra_settings()['prefix']);
+    } catch (Throwable $e) {
+        cm_log('error', 'relink after restore: ' . $e->getMessage());
+    }
     $who = (string)$u['name'];
     $_SESSION['uid'] = null;
     audit('백업 되살리기', $who, ['backup' => $res['at'], 'rows' => $res['rows'], 'files' => $res['files']]);

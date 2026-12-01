@@ -1,26 +1,35 @@
 <?php
 declare(strict_types=1);
 
-// 사용자 관리(최고관리자 전용): 가입 승인, 등급 지정, 정지, 최고관리자 지정, 교인 연결, 임시 비밀번호, 삭제.
-// 등급별 할 수 있는 일(수정·내려받기·사이트 관리)과 등급 이름도 여기서 바꾼다.
+// 사용자 설정(최고관리자): 교적 등급 지정과 등급별 할 수 있는 일.
+// 가입·교인 확인·교적 사용 허가·정지·임시 비밀번호·최고관리자 지정은 raju-auth(통합 로그인) 관리 화면에서 한다.
+// 교적 사용 허가를 받은 사람이 처음 들어오면 등급 없는 줄이 생기고('승인 대기'), 여기서 등급을 정하면 쓸 수 있다.
 
+/** raju-auth 에서 온 사람만 (연결 전의 옛 줄·체험 계정 줄은 빼고) */
 function users_list(): array
 {
     $sql = 'SELECT u.*, d.name AS decided_by_name FROM ' . t('users') . ' u LEFT JOIN ' . t('users') . ' d ON d.id = u.decided_by'
-        . " ORDER BY (u.status = '승인 대기') DESC, u.is_super DESC, u.requested_at DESC, u.id DESC";
-    return array_map('user_payload', rows($sql));
+        . ' WHERE u.account_id IS NOT NULL AND COALESCE(u.is_demo, 0) = 0'
+        . ' ORDER BY (u.grade IS NULL) DESC, u.requested_at DESC, u.id DESC';
+    // 화면이 보는 상태·최고관리자 표시는 raju-auth 의 값으로 다시 계산한다.
+    $rows = rows($sql);
+    $out = [];
+    foreach ($rows as $r) {
+        $a = ra()->account((int)$r['account_id']);
+        if (!$a || !$a['can_use']) continue; // 교적 사용 허가가 없어진 사람은 목록에서 뺀다
+        $r['is_super'] = $a['is_manager'] ? 1 : 0;
+        $r['login_id'] = $a['login_id'];
+        $r['status'] = ($a['is_manager'] || $r['grade'] !== null) ? '사용' : '승인 대기';
+        $out[] = user_payload($r);
+    }
+    return $out;
 }
 
 function find_user(int $id): array
 {
-    $u = row('SELECT * FROM ' . t('users') . ' WHERE id = ?', [$id]);
+    $u = row('SELECT * FROM ' . t('users') . ' WHERE id = ? AND account_id IS NOT NULL', [$id]);
     if (!$u) json_fail('not_found', '사용자를 찾을 수 없습니다.', 404);
     return $u;
-}
-
-function super_count(): int
-{
-    return (int)val('SELECT COUNT(*) FROM ' . t('users') . " WHERE is_super = 1 AND status = '사용'");
 }
 
 route('GET', '/users', function () {
@@ -28,11 +37,10 @@ route('GET', '/users', function () {
     json_out(['users' => users_list(), 'grades' => grade_defs()]);
 });
 
-// 가입 신청 승인: 등급을 정해서 '사용'으로
+// 처음 들어온 사람(등급 없음)에게 등급을 정해 쓸 수 있게 한다.
 route('POST', '/users/{id}/approve', function (int $id) {
     $me = require_super();
     $u = find_user($id);
-    if ($u['status'] !== '승인 대기') json_fail('invalid', '승인 대기 중인 신청이 아닙니다.', 409);
     $grade = in_enum(body(), 'grade', ['A', 'B', 'C', 'D'], '등급');
     q('UPDATE ' . t('users') . " SET status = '사용', grade = ?, decided_at = NOW(), decided_by = ? WHERE id = ?", [$grade, $me['id'], $id]);
     audit('회원 승인', $u['name'], ['grade' => $grade]);
@@ -40,69 +48,11 @@ route('POST', '/users/{id}/approve', function (int $id) {
 });
 
 route('POST', '/users/{id}/grade', function (int $id) {
-    require_super();
+    $me = require_super();
     $u = find_user($id);
     $grade = in_enum(body(), 'grade', ['A', 'B', 'C', 'D'], '등급');
-    q('UPDATE ' . t('users') . ' SET grade = ? WHERE id = ?', [$grade, $id]);
+    q('UPDATE ' . t('users') . " SET grade = ?, status = '사용', decided_at = COALESCE(decided_at, NOW()), decided_by = COALESCE(decided_by, ?) WHERE id = ?", [$grade, $me['id'], $id]);
     audit('등급 변경', $u['name'], ['grade' => $grade]);
-    json_out(['users' => users_list()]);
-});
-
-route('POST', '/users/{id}/status', function (int $id) {
-    $me = require_super();
-    $u = find_user($id);
-    if ($id === (int)$me['id']) json_fail('forbidden', '내 계정은 정지할 수 없습니다.', 403);
-    $status = in_enum(body(), 'status', ['사용', '정지'], '상태');
-    if ($status === '정지' && (int)$u['is_super'] === 1 && super_count() <= 1) json_fail('forbidden', '마지막 최고관리자는 정지할 수 없습니다.', 403);
-    q('UPDATE ' . t('users') . ' SET status = ?, decided_at = NOW(), decided_by = ?, grade = IF(? = \'사용\' AND grade IS NULL, \'C\', grade) WHERE id = ?', [$status, $me['id'], $status, $id]);
-    audit('회원 ' . ($status === '사용' ? '사용 재개' : '정지'), $u['name']);
-    json_out(['users' => users_list()]);
-});
-
-route('POST', '/users/{id}/super', function (int $id) {
-    $me = require_super();
-    $u = find_user($id);
-    $value = !empty(body()['value']);
-    if ($id === (int)$me['id'] && !$value) json_fail('forbidden', '내 최고관리자 권한은 스스로 해제할 수 없습니다.', 403);
-    if ($value && $u['status'] !== '사용') json_fail('invalid', '승인된 사용자만 최고관리자로 지정할 수 있습니다.', 409);
-    q('UPDATE ' . t('users') . ' SET is_super = ? WHERE id = ?', [$value ? 1 : 0, $id]);
-    audit($value ? '최고관리자 지정' : '최고관리자 해제', $u['name']);
-    json_out(['users' => users_list()]);
-});
-
-// 교적의 교인과 연결 (교역자 등). 교인이 아직 서버에 없는 단계에서는 연결할 수 있는 사람이 없다.
-route('POST', '/users/{id}/person', function (int $id) {
-    require_super();
-    $u = find_user($id);
-    $pid = body()['personId'] ?? null;
-    if ($pid !== null) {
-        $pid = strtolower((string)$pid);
-        if (!preg_match('/^[0-9a-f-]{36}$/', $pid) || !val('SELECT 1 FROM ' . t('people') . ' WHERE id = ?', [$pid])) json_fail('not_found', '연결할 교인을 찾을 수 없습니다.', 404);
-    }
-    q('UPDATE ' . t('users') . ' SET person_id = ? WHERE id = ?', [$pid, $id]);
-    audit('교인 연결', $u['name']);
-    json_out(['users' => users_list()]);
-});
-
-// 임시 비밀번호 만들기: 메일로 재설정하는 기능이 없으므로, 최고관리자가 만들어 알려 주고 사용자는 다음 로그인 때 바꾼다.
-route('POST', '/users/{id}/reset-password', function (int $id) {
-    $me = require_super();
-    $u = find_user($id);
-    if ($id === (int)$me['id']) json_fail('forbidden', '내 비밀번호는 \'비밀번호 바꾸기\'로 바꿔 주세요.', 403);
-    $tmp = temp_password();
-    q('UPDATE ' . t('users') . ' SET password_hash = ?, must_change_password = 1, session_epoch = session_epoch + 1 WHERE id = ?', [password_hash($tmp, PASSWORD_DEFAULT), $id]);
-    q('DELETE FROM ' . t('login_attempts') . ' WHERE login_id = ?', [$u['login_id']]);
-    audit('임시 비밀번호 발급', $u['name']);
-    json_out(['tempPassword' => $tmp]);
-});
-
-route('DELETE', '/users/{id}', function (int $id) {
-    $me = require_super();
-    $u = find_user($id);
-    if ($id === (int)$me['id']) json_fail('forbidden', '내 계정은 지울 수 없습니다.', 403);
-    if ((int)$u['is_super'] === 1 && super_count() <= 1) json_fail('forbidden', '마지막 최고관리자는 지울 수 없습니다.', 403);
-    q('DELETE FROM ' . t('users') . ' WHERE id = ?', [$id]);
-    audit('회원 삭제', $u['name']);
     json_out(['users' => users_list()]);
 });
 

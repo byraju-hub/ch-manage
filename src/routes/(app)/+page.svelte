@@ -11,13 +11,13 @@
 	const WEEKS = recentSundays(8, today);
 	const weekday = today.toLocaleDateString('ko-KR', { weekday: 'long' });
 
-	// 처리할 일 알림 (관리자만): 가입 신청 · 홈페이지 증명서 신청. 처리하면 건수가 0이 되어 사라짐
+	// 처리할 일 알림 (관리자만): 등급 대기 · 홈페이지 증명서 신청. 처리하면 건수가 0이 되어 사라짐
 	const pendingUsers = $derived(registry.users.filter((u) => u.status === '승인 대기').length);
 	const pendingCerts = $derived(registry.certRequests.filter((r) => r.status === '대기').length);
 	const alerts = $derived(
 		registry.perms.admin || registry.isSuper
 			? [
-					...(pendingUsers ? [{ href: `/admin?tab=${encodeURIComponent('가입 신청')}`, text: `가입 신청 ${pendingUsers}건`, hint: '사용자 설정에서 승인해 주세요' }] : []),
+					...(pendingUsers ? [{ href: `/admin?tab=${encodeURIComponent('등급 대기')}`, text: `등급 대기 ${pendingUsers}건`, hint: '사용자 설정에서 승인해 주세요' }] : []),
 					...(pendingCerts ? [{ href: '/documents#cert-req', text: `증명서 발급 신청 ${pendingCerts}건`, hint: '문서 출력에서 승인해 주세요' }] : [])
 				]
 			: []

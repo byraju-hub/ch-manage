@@ -4,7 +4,7 @@
 	import { onMount } from 'svelte';
 	import { registry } from '#lib/registry/store.svelte.ts';
 	import type { BackupCfg } from '#lib/registry/site-settings.ts';
-	import { auth } from '#lib/registry/auth.svelte.ts';
+	import { auth, ApiError } from '#lib/registry/auth.svelte.ts';
 	import { hrefTo } from '#lib/registry/paths.ts';
 
 	interface Saved { name: string; kind: 'auto' | 'manual' | 'pre'; size: number; at: string }
@@ -17,16 +17,10 @@
 	let busy = $state('');
 	let st = $state<Status | null>(null);
 	let pick = $state<{ source: string; label: string; info: Info } | null>(null); // 되살리기 전 확인 중인 파일
-	let pw = $state('');
 	let sure = $state(false);
 	const can = $derived(registry.canSetup);
 	const kindName = { auto: '자동', manual: '직접 보관', pre: '되살리기 직전' } as const;
 
-	async function toggleDemo(on: boolean) {
-		err = msg = '';
-		try { await auth.setDemoAccount(on); msg = on ? '체험 계정(demo / 1234)을 켰습니다.' : '체험 계정을 껐습니다.'; }
-		catch (e) { err = e instanceof Error ? e.message : '바꾸지 못했습니다.'; }
-	}
 	const fail = (e: unknown, what: string) => { msg = ''; err = e instanceof Error ? e.message : `${what}하지 못했습니다.`; };
 	const size = (n: number) => (n >= 1e6 ? (n / 1e6).toFixed(1) + 'MB' : Math.max(1, Math.round(n / 1e3)) + 'KB');
 
@@ -76,18 +70,24 @@
 	}
 	async function check(source: string, label: string) {
 		err = ''; msg = '파일을 확인하는 중…';
-		try { pick = { source, label, info: await auth.api<Info>('POST', '/backup/check', { source }) }; msg = ''; pw = ''; sure = false; }
+		try { pick = { source, label, info: await auth.api<Info>('POST', '/backup/check', { source }) }; msg = ''; sure = false; }
 		catch (e) { fail(e, '확인'); }
 	}
 	async function restore() {
 		if (!pick) return;
 		err = msg = ''; busy = 'restore';
 		try {
-			await auth.api('POST', '/backup/restore', { source: pick.source, password: pw }, { keep: true });
-			msg = '되살렸습니다. 모두 로그아웃되었습니다. 다시 로그인해 주세요.';
+			await auth.api('POST', '/backup/restore', { source: pick.source }, { keep: true });
+			msg = '되살렸습니다. 교적에서 로그아웃되었습니다. 다시 들어와 주세요.';
 			pick = null;
 			setTimeout(() => { location.href = hrefTo('/'); }, 2500);
-		} catch (e) { fail(e, '되살리'); } finally { busy = ''; }
+		} catch (e) {
+			// 되살리기는 비밀번호를 최근에 확인했어야 한다(보안 수준 3). 통합 로그인에서 확인하고 돌아와 다시 누른다.
+			if (e instanceof ApiError && e.status === 401) {
+				msg = '보안을 위해 통합 로그인에서 비밀번호를 다시 확인해요. 돌아온 뒤 같은 백업을 골라 다시 되살리기를 눌러 주세요.';
+				setTimeout(() => auth.goLogin(e.url || auth.loginUrl), 1800);
+			} else fail(e, '되살리');
+		} finally { busy = ''; }
 	}
 </script>
 
@@ -130,10 +130,10 @@
 		<p style="margin:0 0 .5rem"><b>{pick.label}</b> · 만든 때 {pick.info.at} · 프로그램 {pick.info.version} · 자료 {pick.info.rows.toLocaleString()}줄, 그림 {pick.info.files}개{pick.info.note ? ` · ${pick.info.note}` : ''}</p>
 		<p class="warn" style="margin:.4rem 0">되살리면 <b>지금 자료가 모두 이 백업의 내용으로 바뀝니다.</b> 그 뒤에 입력한 교인·출석·사용자 변경은 사라지고, 모두 로그아웃됩니다. 되살리기 직전의 자료는 서버에 자동으로 한 번 보관됩니다(아래 목록의 '되살리기 직전').</p>
 		<label class="row" style="gap:.4rem;margin:.5rem 0"><input type="checkbox" style="width:auto" bind:checked={sure} />위 내용을 이해했고, 지금 자료를 바꿉니다.</label>
-		<div class="form"><label>내 비밀번호 확인<input type="password" bind:value={pw} autocomplete="current-password" /></label></div>
+		<p class="muted" style="font-size:.82rem;margin:.3rem 0">되살리기 전에 통합 로그인에서 비밀번호를 한 번 더 확인할 수 있습니다.</p>
 		<div class="row" style="justify-content:flex-end;margin-top:.7rem;gap:.5rem">
 			<button type="button" class="ghost" onclick={() => (pick = null)} disabled={busy !== ''}>취소</button>
-			<button type="button" onclick={restore} disabled={!sure || !pw || busy !== ''}>{busy === 'restore' ? '되살리는 중…' : '되살리기'}</button>
+			<button type="button" onclick={restore} disabled={!sure || busy !== ''}>{busy === 'restore' ? '되살리는 중…' : '되살리기'}</button>
 		</div>
 	</section>
 {/if}
@@ -161,14 +161,6 @@
 			</table>
 		{/if}
 		<p class="muted" style="font-size:.8rem;margin:.6rem 0 0">서버에 보관한 백업은 호스팅 안(data/backups)에 있어서 호스팅 자체에 문제가 생기면 함께 잃을 수 있습니다. 가끔 '지금 백업 내려받기'로 내 컴퓨터에도 받아 두세요.</p>
-	</section>
-{/if}
-
-{#if registry.isSuper && !auth.user?.is_demo}
-	<section class="card" style="margin-top:1rem">
-		<h2>체험 계정 (데모 사이트용)</h2>
-		<p class="muted" style="font-size:.85rem;margin:0 0 .7rem">아이디 <b>demo</b> / 비밀번호 <b>1234</b>로 누구나 들어와 모든 화면을 볼 수 있지만, 저장하거나 바꿀 수는 없습니다. 소개 페이지에 올리는 <b>체험용 사이트</b>에서만 켜세요. 실제 교인 자료가 있는 사이트에서는 켜지 마세요.</p>
-		<label class="row" style="gap:.4rem"><input type="checkbox" style="width:auto" checked={auth.demoAccount} onchange={(e) => toggleDemo(e.currentTarget.checked)} />체험 계정 사용</label>
 	</section>
 {/if}
 

@@ -1,34 +1,21 @@
 <script lang="ts">
-	// 교적 화면 공통 틀: 로그인(아이디·비밀번호), 상단 메뉴, 휴대폰 아래 메뉴
+	// 교적 화면 공통 틀: 상단 메뉴, 휴대폰 아래 메뉴. 로그인은 raju-auth(통합 로그인)가 맡는다.
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
-	import { goto } from '$app/navigation';
 	import { registry } from '#lib/registry/store.svelte.ts';
 	import { auth } from '#lib/registry/auth.svelte.ts';
 	import { hrefTo, stripBase } from '#lib/registry/paths.ts';
 	import { sync } from '#lib/registry/sync.svelte.ts';
 	import type { AppUser } from '#lib/registry/types.ts';
-	import { formatMobile } from '#lib/registry/derive.ts';
 	import { openFinance } from '#lib/registry/finance.ts';
 	import LeaderAttendance from '#lib/components/LeaderAttendance.svelte';
 
 	let { children } = $props();
 
-	// 로그인: 아이디·비밀번호. 처음이면 '가입 신청' → 최고관리자가 사용자 목록에서 승인하고 등급(A·B·C) 지정 → 사용
-	// 30분 동안 쓰지 않으면 로그아웃 (서버 세션도 같은 시간에 끝남)
-	const IDLE_MS = 30 * 60 * 1000;
-	let mode = $state<'login' | 'signup' | 'sent'>('login');
-	const EMPTY_SU = { loginId: '', name: '', password: '', password2: '', email: '', phone: '' };
-	let lf = $state({ loginId: '', password: '' });
-	let su = $state({ ...EMPTY_SU });
-	let pwf = $state({ current: '', next: '', next2: '' });
-	let pwOpen = $state(false);
-	let busy = $state(false);
-	let loginMsg = $state('');
+	// 로그인이 안 되어 있으면 auth.init() 이 raju-auth 로그인으로 보낸다. 30분 동안 쓰지 않으면 다시 묻는 것도 raju-auth 가 맡는다.
 	let finMsg = $state('');
 	const showFinance = $derived(registry.features.finance.available && !auth.user?.is_demo);
 	async function goFinance() { finMsg = (await openFinance()) ?? ''; }
-	let last = Date.now();
 	let menuOpen = $state(false);
 	let userOpen = $state(false);
 	let scrollY = $state(0);
@@ -38,41 +25,24 @@
 	const hbP = $derived(Math.round(Math.min(1, Math.max(0, scrollY / SHRINK_PX)) * 100) / 100);
 	const toTop = () => window.scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
 	const me = $derived(registry.me);
-	const mustChange = $derived(!!me && !!me.must_change_password);
 	// 소그룹 인도자(D 등급): 교적 자료를 받지 않고, 자기 소그룹 출석 화면만 본다
 	const isLeader = $derived(!!auth.user && auth.user.grade === 'D' && !auth.user.is_super && auth.user.status === '사용');
-	const unlocked = $derived(!!me && me.status === '사용' && !mustChange && registry.loaded);
+	const unlocked = $derived(!!me && me.status === '사용' && registry.loaded);
 
 	// 로그인하면 내 등급으로 볼 수 있는 자료를 서버에서 받고, 로그아웃·세션 만료 때는 화면의 자료를 모두 지운다
 	$effect(() => {
-		const ready = !!auth.user && auth.user.status === '사용' && !auth.user.must_change_password && !isLeader;
+		const ready = !!auth.user && auth.user.status === '사용' && !isLeader;
 		if (ready && !registry.loaded && !registry.loading && !registry.loadError) void registry.load();
 		if (!auth.user && (registry.loaded || registry.loadError)) registry.unload();
 	});
 
 	onMount(() => {
-		// 소개 페이지의 '데모 사이트 구경하기'(?demo=1)로 들어오면 체험 계정으로 바로 로그인한다.
-		auth.init().then(async () => {
-			if (page.url.searchParams.get('demo') === '1' && auth.demoAccount && !auth.user) {
-				try { await auth.login('demo', '1234'); last = Date.now(); } catch { /* 안 되면 로그인 화면 그대로 */ }
-			}
-		});
-		const touch = () => (last = Date.now());
+		void auth.init();
 		const outside = (e: MouseEvent) => {
 			if (!(e.target as HTMLElement).closest?.('.perm')) userOpen = false;
 		};
-		window.addEventListener('click', touch);
 		window.addEventListener('click', outside);
-		window.addEventListener('keydown', touch);
-		const t = setInterval(() => {
-			if ((unlocked || (isLeader && !mustChange)) && Date.now() - last > IDLE_MS) logout();
-		}, 30000);
-		return () => {
-			window.removeEventListener('click', touch);
-			window.removeEventListener('click', outside);
-			window.removeEventListener('keydown', touch);
-			clearInterval(t);
-		};
+		return () => window.removeEventListener('click', outside);
 	});
 
 	// 화면을 옮기면 모바일 메뉴를 닫음
@@ -81,62 +51,10 @@
 		menuOpen = false;
 	});
 
+	// 로그아웃: 저장할 것을 보낸 뒤 교적과 raju-auth(모든 프로그램)에서 로그아웃한다.
 	async function logout() {
 		userOpen = false;
-		pwOpen = false;
 		await registry.logout();
-		mode = 'login';
-		loginMsg = '';
-		lf = { loginId: '', password: '' };
-		goto(hrefTo('/')); // 로그아웃하면 처음 화면으로
-	}
-	const msgOf = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
-	async function doLogin(e: SubmitEvent) {
-		e.preventDefault();
-		loginMsg = '';
-		busy = true;
-		try {
-			await auth.login(lf.loginId.trim(), lf.password);
-			last = Date.now();
-			lf = { loginId: '', password: '' };
-		} catch (err) {
-			loginMsg = msgOf(err, '로그인하지 못했습니다.');
-			lf.password = '';
-		} finally {
-			busy = false;
-		}
-	}
-	async function signUp(e: SubmitEvent) {
-		e.preventDefault();
-		loginMsg = '';
-		if (su.password !== su.password2) { loginMsg = '비밀번호가 서로 일치하지 않습니다.'; return; }
-		busy = true;
-		try {
-			await auth.signup({ loginId: su.loginId.trim(), name: su.name.trim(), password: su.password, email: su.email.trim(), phone: su.phone.trim() });
-			su = { ...EMPTY_SU };
-			mode = 'sent';
-		} catch (err) {
-			loginMsg = msgOf(err, '가입 신청을 보내지 못했습니다.');
-		} finally {
-			busy = false;
-		}
-	}
-	// 비밀번호 바꾸기: 임시 비밀번호로 로그인했을 때(필수)와 이름 메뉴에서(선택)
-	async function changePw(e: SubmitEvent) {
-		e.preventDefault();
-		loginMsg = '';
-		if (pwf.next !== pwf.next2) { loginMsg = '새 비밀번호가 서로 일치하지 않습니다.'; return; }
-		busy = true;
-		try {
-			await auth.changePassword(pwf.current, pwf.next);
-			pwf = { current: '', next: '', next2: '' };
-			pwOpen = false;
-			loginMsg = '';
-		} catch (err) {
-			loginMsg = msgOf(err, '비밀번호를 바꾸지 못했습니다.');
-		} finally {
-			busy = false;
-		}
 	}
 	const roleOf = (u: AppUser) => (u.is_super ? '최고관리자' : (registry.gradeDef(u.grade)?.name ?? '등급 없음'));
 
@@ -163,7 +81,7 @@
 	const PROGRAM_TABS =['교인구분', '코드표', '확인 목록', '백업', '부서 관리 연결'];
 	const adminMenu: Item[] = $derived([
 		{ href: '/settings', label: '교회 설정', hint: `기본 · 연간 · 조직표 · ${registry.t2}` },
-		{ href: '/admin', label: '사용자 설정', hint: '목록 · 가입 · 등급 · 기록' },
+		{ href: '/admin', label: '사용자 설정', hint: '목록 · 등급 대기 · 등급 · 기록' },
 		{ href: `/settings?tab=${encodeURIComponent('교인구분')}`, label: '프로그램 설정', hint: '교인구분 · 코드표 · 확인 목록 · 백업' }
 	]);
 	// 교회 설정과 프로그램 설정은 같은 화면(/settings)이라 탭으로 어느 쪽인지 가림
@@ -242,19 +160,9 @@
 									<b>{me?.name}</b> <span class="tag">{me ? roleOf(me) : ''}</span>
 									<p class="muted">등급은 최고관리자가 '관리자 › 사용자 설정'에서 정합니다.</p>
 									<hr />
-									{#if !pwOpen}
-										<button type="button" class="ghost sm" onclick={() => { pwOpen = true; loginMsg = ''; }}>비밀번호 바꾸기</button>
-									{:else}
-										<form onsubmit={changePw}>
-											<input type="password" bind:value={pwf.current} placeholder="현재 비밀번호" autocomplete="current-password" required style="margin:.2rem 0" />
-											<input type="password" bind:value={pwf.next} placeholder="새 비밀번호 (8자 이상)" autocomplete="new-password" minlength="8" required style="margin:.2rem 0" />
-											<input type="password" bind:value={pwf.next2} placeholder="새 비밀번호 확인" autocomplete="new-password" required style="margin:.2rem 0" />
-											{#if loginMsg}<p style="color:#a83c10;font-size:.82rem;margin:.3rem 0">{loginMsg}</p>{/if}
-											<p class="muted" style="font-size:.78rem;margin:.2rem 0">바꾸면 다른 기기에서 로그인한 것은 풀려요.</p>
-											<button type="submit" class="sm" disabled={busy}>바꾸기</button>
-											<button type="button" class="ghost sm" onclick={() => { pwOpen = false; loginMsg = ''; }}>취소</button>
-										</form>
-									{/if}
+									<p class="muted" style="font-size:.78rem;margin:.2rem 0">계정은 통합 로그인으로 교회의 다른 프로그램과 함께 씁니다.</p>
+									<button type="button" class="ghost sm" onclick={() => auth.openAccount('home')}>내 정보 · 다른 프로그램</button>
+									<button type="button" class="ghost sm" onclick={() => auth.openAccount('password')}>비밀번호 바꾸기</button>
 								</div>
 							{/if}
 						</div>
@@ -284,22 +192,9 @@
 				<p class="muted">{auth.netError}</p>
 				<p><button type="button" onclick={() => location.reload()}>다시 시도</button></p>
 			</div>
-		{:else if mustChange}
-			<div class="card lock">
-				<h2>새 비밀번호를 정해 주세요</h2>
-				<p class="muted">임시 비밀번호로 로그인했습니다.<br />계속 쓰려면 나만 아는 비밀번호로 바꿔 주세요.</p>
-				<form onsubmit={changePw}>
-					<input type="password" bind:value={pwf.current} placeholder="임시 비밀번호" autocomplete="current-password" required style="margin:.25rem 0" />
-					<input type="password" bind:value={pwf.next} placeholder="새 비밀번호 (8자 이상)" autocomplete="new-password" minlength="8" required style="margin:.25rem 0" />
-					<input type="password" bind:value={pwf.next2} placeholder="새 비밀번호 확인" autocomplete="new-password" required style="margin:.25rem 0" />
-					{#if loginMsg}<p style="color:#a83c10;font-size:.88rem;margin:.5rem 0">{loginMsg}</p>{/if}
-					<button type="submit" style="width:100%;margin-top:.5rem" disabled={busy}>비밀번호 바꾸기</button>
-				</form>
-				<p><button type="button" class="ghost sm" onclick={logout}>로그아웃</button></p>
-			</div>
 		{:else if isLeader}
 			<LeaderAttendance onlogout={logout} />
-		{:else if me && me.status === '사용' && !mustChange && !registry.loaded}
+		{:else if me && me.status === '사용' && !registry.loaded}
 			<div class="card lock">
 				{#if registry.loadError}
 					<h2>자료를 불러오지 못했습니다</h2>
@@ -312,35 +207,12 @@
 		{:else if !unlocked}
 			<div class="card lock">
 				<img src={registry.churchInfo.favicon || hrefTo('/api/v1/files/favicon?size=180')} alt="" width="64" height="64" style="display:block;margin:0 auto .8rem;border-radius:18px;box-shadow:0 6px 18px rgba(43,62,149,.25)" />
-				{#if mode === 'login'}
-					<h2 class="brand-font">{registry.churchInfo.name} 교적 관리</h2>
-					<form onsubmit={doLogin}>
-						<input bind:value={lf.loginId} placeholder="아이디" autocomplete="username" autocapitalize="off" required style="margin:.25rem 0" />
-						<input type="password" bind:value={lf.password} placeholder="비밀번호" autocomplete="current-password" required style="margin:.25rem 0" />
-						{#if loginMsg}<p style="color:#a83c10;font-size:.88rem;margin:.5rem 0">{loginMsg}</p>{/if}
-						<button type="submit" style="width:100%;margin-top:.5rem" disabled={busy}>로그인</button>
-					</form>
-					{#if auth.demoAccount}<p class="demo-hint">체험해 보기 · 아이디 <b>demo</b> / 비밀번호 <b>1234</b> (보기만 할 수 있어요)</p>{/if}
-					<p class="muted" style="font-size:.82rem;margin-top:1rem">처음이신가요? 가입을 신청하면 최고관리자가 승인한 뒤 쓸 수 있습니다.<br />로그인하면 교적 열람 기록이 남습니다.</p>
-					<p><button type="button" class="ghost sm" onclick={() => { loginMsg = ''; mode = 'signup'; }}>가입 신청</button></p>
-				{:else if mode === 'signup'}
-					<h2>가입 신청</h2>
-					<p class="muted" style="font-size:.85rem">실명을 정확히 적어 주세요. 누구인지 확인되지 않는 신청은 승인되지 않을 수 있습니다.</p>
-					<form onsubmit={signUp} style="text-align:left">
-						<input bind:value={su.name} placeholder="실명 (필수)" required style="margin:.25rem 0" />
-						<input bind:value={su.loginId} placeholder="아이디 (영문·숫자, 3자 이상)" autocomplete="username" autocapitalize="off" minlength="3" maxlength="50" required style="margin:.25rem 0" />
-						<input type="password" bind:value={su.password} placeholder="비밀번호 (8자 이상)" autocomplete="new-password" minlength="8" required style="margin:.25rem 0" />
-						<input type="password" bind:value={su.password2} placeholder="비밀번호 확인" autocomplete="new-password" required style="margin:.25rem 0" />
-						<input type="email" bind:value={su.email} placeholder="이메일 (선택)" style="margin:.25rem 0" />
-						<input value={su.phone} oninput={(e) => (e.currentTarget.value = su.phone = formatMobile(e.currentTarget.value))} inputmode="numeric" maxlength="13" placeholder="휴대폰 (선택)" style="margin:.25rem 0" />
-						{#if loginMsg}<p style="color:#a83c10;font-size:.88rem;margin:.5rem 0">{loginMsg}</p>{/if}
-						<button type="submit" style="width:100%;margin-top:.5rem" disabled={busy}>가입 신청</button>
-					</form>
-					<p><button type="button" class="ghost sm" onclick={() => { loginMsg = ''; mode = 'login'; }}>돌아가기</button></p>
+				<h2 class="brand-font">{registry.churchInfo.name} 교적 관리</h2>
+				{#if me && me.status === '승인 대기'}
+					<p class="muted">{me.name}님, 교적 등급이 아직 정해지지 않았어요.<br />최고관리자가 '관리자 › 사용자 설정'에서 등급을 정하면 바로 쓸 수 있어요.</p>
+					<p><button type="button" class="ghost sm" onclick={() => auth.openAccount('home')}>다른 프로그램</button> <button type="button" class="ghost sm" onclick={logout}>로그아웃</button></p>
 				{:else}
-					<h2>가입 신청이 접수되었습니다</h2>
-					<p class="muted">최고관리자가 사용자 목록에서 승인하고 등급을 정하면 아이디와 비밀번호로 로그인해 쓸 수 있습니다.</p>
-					<p><button type="button" class="ghost" onclick={() => { loginMsg = ''; mode = 'login'; }}>로그인 화면으로</button></p>
+					<p class="muted">통합 로그인 화면으로 가는 중…</p>
 				{/if}
 			</div>
 		{:else}
@@ -385,7 +257,6 @@
 
 <style>
 	.fin-btn { color: #0f6b40; font-weight: 700; }
-	.demo-hint { background: var(--accent-soft, #e6eafa); border-radius: 10px; padding: 8px 12px; font-size: 0.85rem; text-align: center; margin: 0.8rem 0 0; }
 	.sys-warn { background: #fff2eb; border: 1px solid #fde0d0; color: #7a3410; border-radius: 10px; padding: 10px 14px; font-size: 0.9rem; margin: 0 0 0.8rem; line-height: 1.6; }
 	.sys-warn a { font-weight: 700; text-decoration: underline; }
 	.demo-bar { background: #e8f1ff; border: 1px solid #b9d2ff; color: #1b4aa8; border-radius: 10px; padding: 8px 14px; font-weight: 600; text-align: center; font-size: 0.88rem; margin: 0 0 0.8rem; }

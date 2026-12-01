@@ -55,3 +55,4 @@ vite.config.ts.timestamp-*
 
 # graphify 결과물 (저장소에 올리지 않음)
 /graphify-out/
+/tests/env/ra/

@@ -382,19 +382,14 @@ class Registry {
 		this.log('증명서 신청', `${approve ? '승인' : '반려'} · ${r.kind} · ${this.person(r.person_id)?.name ?? ''} · ${r.purpose}`);
 	}
 	private get who(): string { return this.me?.name ?? '알 수 없음'; }
-	// 로그인·가입·회원 관리는 서버(PHP)가 맡습니다. 여기서는 auth 모듈에 넘기기만 합니다. (접속 기록은 서버가 남김)
+	// 로그인·계정은 raju-auth, 등급은 서버(PHP)가 맡습니다. 여기서는 auth 모듈에 넘기기만 합니다. (접속 기록은 서버가 남김)
 	async logout() { await sync.flushNow(); await auth.logout(); this.unload(); }
 	get users(): T.AppUser[] { return auth.users; }
 	get opError(): string { return auth.opError; }
 	approveUser(id: string, grade: T.Grade) { return auth.userAction(id, 'approve', { grade }); }
 	setUserGrade(id: string, grade: T.Grade) { return auth.userAction(id, 'grade', { grade }); }
-	setUserStatus(id: string, status: T.UserStatus) { return auth.userAction(id, 'status', { status }); }
 	setGradePerm(grade: T.Grade, key: keyof T.Perms, value: boolean) { if (key !== 'visit') return auth.gradeAction(grade, { perm: key, value }); }
 	renameGrade(grade: T.Grade, name: string) { if (name.trim()) return auth.gradeAction(grade, { name: name.trim() }); }
-	setUserSuper(id: string, value: boolean) { return auth.userAction(id, 'super', { value }); }
-	linkUserPerson(id: string, person_id: string | null) { return auth.userAction(id, 'person', { personId: person_id }); }
-	removeUser(id: string) { return auth.removeUser(id); }
-	resetUserPassword(id: string) { return auth.resetPassword(id); }
 	// ---- 조회 ---- (1,000명 규모에서도 빠르도록 사람 번호별 색인을 한 번만 만듦)
 	private idx = $derived.by(() => {
 		const by = <X>(xs: X[], key: (x: X) => string | null) => {

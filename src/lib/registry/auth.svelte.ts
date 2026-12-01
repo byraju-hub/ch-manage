@@ -1,11 +1,12 @@
-// 로그인·가입·회원 관리: 서버(PHP, /api/v1)와 이야기하는 부분. (ch-manage 전용 파일)
+// 로그인 상태·등급 관리: 서버(PHP, /api/v1)와 이야기하는 부분. (ch-manage 전용 파일)
+// 로그인·가입·비밀번호는 raju-auth(통합 로그인)가 맡는다. 로그인이 필요하면 서버가 알려 준 raju-auth 주소로 보낸다.
 // 권한은 서버가 계산해서 내려 주고, 화면은 그 값을 보여 주기만 합니다. 화면의 확인은 편의일 뿐이고,
 // 서버는 모든 요청에서 로그인·등급·CSRF 를 다시 확인합니다.
 import { hrefTo } from './paths.ts';
 import type { AppUser, Grade, GradeDef, Perms } from './types.ts';
 
 export class ApiError extends Error {
-	constructor(public code: string, message: string, public status: number) {
+	constructor(public code: string, message: string, public status: number, public url = '') {
 		super(message);
 	}
 }
@@ -17,7 +18,9 @@ interface MePayload {
 	church?: string; // 교회 이름 (로그인 전 화면에 보임)
 	privacy?: { officer: string; phone: string; email: string }; // 개인정보 처리방침에 보일 책임자·문의처
 	leaderTitle?: string; // 모임 이름 + 담당 호칭 (예: 구역 구역장)
-	demoAccount?: boolean; // 체험 계정(demo)이 켜져 있는지
+	loginUrl?: string; // 로그인이 필요할 때 보낼 raju-auth 주소
+	authHome?: string; // raju-auth 첫 화면 (내 정보·다른 프로그램)
+	passwordUrl?: string; // raju-auth 비밀번호 변경
 	user: AppUser | null;
 	perms?: Perms;
 	grades?: GradeDef[];
@@ -31,7 +34,9 @@ class Auth {
 	privacy = $state({ officer: '', phone: '', email: '' }); // 개인정보 책임자·문의처: 이것도 로그인 전에 보임
 	leaderTitle = $state('소그룹 인도자'); // 처리방침 화면에 쓰는 담당 호칭
 	netError = $state('');
-	demoAccount = $state(false); // 로그인 화면에 체험 계정 안내를 보일지
+	loginUrl = '';
+	authHome = $state('');
+	passwordUrl = $state('');
 	user = $state<AppUser | null>(null);
 	perms = $state<Perms>(NO_PERMS);
 	grades = $state<GradeDef[]>([]);
@@ -53,15 +58,19 @@ class Auth {
 		} catch {
 			throw new ApiError('network', '서버에 연결하지 못했습니다. 인터넷 연결을 확인해 주세요.', 0);
 		}
-		let j: { ok?: boolean; data?: T; error?: { code: string; message: string } } | null = null;
+		let j: { ok?: boolean; data?: T; error?: { code: string; message: string; url?: string } } | null = null;
 		let raw = '';
 		try { raw = await res.text(); j = JSON.parse(raw); } catch { /* JSON 이 아닌 응답: 호스팅의 보안 장치나 서버 오류 */ }
 		if (!j || !j.ok) {
 			const code = j?.error?.code ?? 'server_error';
-			if (res.status === 401 && !path.startsWith('/auth/') && !opts?.keep) this.clear();
+			// 로그인이 끝났거나 비밀번호를 다시 확인해야 하면(401) raju-auth 로 보낸다. keep 이면 호출한 쪽이 먼저 할 일을 한 뒤 보낸다.
+			if (res.status === 401 && j?.error?.url) {
+				this.loginUrl = j.error.url;
+				if (!opts?.keep) this.goLogin();
+			}
 			// 서버가 보낸 문장이 없으면(호스팅이 먼저 막은 경우 등) 번호를 보여 줘서 원인을 찾기 쉽게 한다
 			const why = res.status === 413 || res.status === 404 && path === '/sync' ? ' (한 번에 보내는 양이 호스팅 한도를 넘었을 수 있습니다)' : '';
-			throw new ApiError(code, j?.error?.message ?? `서버 응답을 읽지 못했습니다. (HTTP ${res.status})${why}`, res.status);
+			throw new ApiError(code, j?.error?.message ?? `서버 응답을 읽지 못했습니다. (HTTP ${res.status})${why}`, res.status, j?.error?.url ?? '');
 		}
 		return j.data as T;
 	}
@@ -76,53 +85,49 @@ class Auth {
 		if (d.church !== undefined) this.churchName = d.church;
 		if (d.privacy) this.privacy = d.privacy;
 		if (d.leaderTitle) this.leaderTitle = d.leaderTitle;
-		if (d.demoAccount !== undefined) this.demoAccount = d.demoAccount;
+		if (d.loginUrl) this.loginUrl = d.loginUrl;
+		if (d.authHome) this.authHome = d.authHome;
+		if (d.passwordUrl) this.passwordUrl = d.passwordUrl;
 		this.perms = d.perms ?? NO_PERMS;
 		if (d.grades) this.grades = d.grades;
 		if (d.csrf) this.csrf = d.csrf;
 		if (!d.user) this.users = [];
 	}
 
+	/** raju-auth 로그인으로 보낸다. 로그인을 마치면 지금 보던 화면으로 돌아온다. */
+	goLogin(url = this.loginUrl) {
+		if (!url) return;
+		this.clear();
+		const u = new URL(url, location.href);
+		if (u.searchParams.has('return')) u.searchParams.set('return', location.pathname + location.search);
+		location.assign(u.toString());
+	}
+
 	async init() {
 		try {
 			const d = await this.api<MePayload>('GET', '/auth/me');
 			this.apply(d);
-			if (this.user?.is_super && !this.user.is_demo) await this.loadUsers();
+			if (!this.user) { this.goLogin(); return; } // 화면은 '불러오는 중'인 채로 raju-auth 로 넘어간다
+			if (this.user.is_super && !this.user.is_demo) await this.loadUsers();
 		} catch (e) {
 			if (e instanceof ApiError && e.code === 'not_installed') this.notInstalled = true;
 			else this.netError = e instanceof Error ? e.message : '서버에 연결하지 못했습니다.';
-		} finally {
-			this.ready = true;
 		}
+		this.ready = true;
 	}
 
-	async login(loginId: string, password: string) {
-		this.apply(await this.api<MePayload>('POST', '/auth/login', { loginId, password }));
-		if (this.user?.is_super && !this.user.is_demo) await this.loadUsers();
-	}
-
-	/** 체험 계정 켜기·끄기 (최고관리자). 아이디 demo / 비밀번호 1234, 보기만 가능 */
-	async setDemoAccount(on: boolean) {
-		if (on) await this.api('POST', '/system/demo-account');
-		else await this.api('DELETE', '/system/demo-account');
-		this.demoAccount = on;
-		await this.loadUsers();
-	}
-
+	/** 교적에서 로그아웃하고, raju-auth 에서도 로그아웃한다(모든 프로그램). */
 	async logout() {
-		try { this.apply({ user: null, ...(await this.api<{ csrf: string }>('POST', '/auth/logout')), church: this.churchName }); } catch { this.clear(); }
+		let url = '';
+		try { url = (await this.api<{ csrf: string; url: string }>('POST', '/auth/logout')).url; } catch { /* 이미 끝났으면 그대로 */ }
+		this.clear();
+		if (url) location.assign(url);
 	}
 
-	/** 가입 신청: 최고관리자가 승인하기 전에는 로그인할 수 없다 */
-	async signup(f: { loginId: string; name: string; password: string; email: string; phone: string }) {
-		await this.api('POST', '/auth/signup', f);
-	}
-
-	async changePassword(current: string, next: string) {
-		await this.api('POST', '/auth/password', { current, next });
-		const d = await this.api<MePayload>('GET', '/auth/me'); // 임시 비밀번호 표시를 지운 상태로 다시 받음
-		this.apply(d);
-		if (this.user?.is_super && !this.user.is_demo) await this.loadUsers();
+	/** 내 정보·비밀번호는 raju-auth 화면에서 */
+	openAccount(kind: 'home' | 'password') {
+		const url = kind === 'password' ? this.passwordUrl : this.authHome;
+		if (url) location.assign(kind === 'password' ? url : url + 'me');
 	}
 
 	// ---- 회원 관리 (최고관리자) ----
@@ -132,8 +137,8 @@ class Auth {
 		this.grades = d.grades;
 	}
 
-	/** 승인·등급·정지·최고관리자·교인 연결. 오류는 opError 에 담아 관리자 화면에 보여 줌 */
-	async userAction(id: string, action: 'approve' | 'grade' | 'status' | 'super' | 'person', body: Record<string, unknown>) {
+	/** 등급 지정 (승인 대기인 사람은 approve). 오류는 opError 에 담아 관리자 화면에 보여 줌 */
+	async userAction(id: string, action: 'approve' | 'grade', body: Record<string, unknown>) {
 		this.opError = '';
 		try {
 			const d = await this.api<{ users: AppUser[] }>('POST', `/users/${id}/${action}`, body);
@@ -141,24 +146,6 @@ class Auth {
 		} catch (e) {
 			this.opError = e instanceof Error ? e.message : '처리하지 못했습니다.';
 			await this.loadUsers().catch(() => {}); // 화면을 서버 상태에 다시 맞춤 (체크박스 등)
-		}
-	}
-	async removeUser(id: string) {
-		this.opError = '';
-		try {
-			this.users = (await this.api<{ users: AppUser[] }>('DELETE', `/users/${id}`)).users;
-		} catch (e) {
-			this.opError = e instanceof Error ? e.message : '처리하지 못했습니다.';
-		}
-	}
-	/** 임시 비밀번호를 만들어 돌려줌 (사용자는 다음 로그인 때 바꿔야 함). 실패하면 null */
-	async resetPassword(id: string): Promise<string | null> {
-		this.opError = '';
-		try {
-			return (await this.api<{ tempPassword: string }>('POST', `/users/${id}/reset-password`)).tempPassword;
-		} catch (e) {
-			this.opError = e instanceof Error ? e.message : '처리하지 못했습니다.';
-			return null;
 		}
 	}
 	async gradeAction(grade: Grade, body: { name: string } | { perm: 'edit' | 'export' | 'admin'; value: boolean }) {

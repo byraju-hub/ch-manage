@@ -40,7 +40,7 @@ route('GET', '/system/status', function () use ($schemaNow, $schemaLatest) {
 });
 
 // 새 버전 파일을 올렸는데 /install/ 을 아직 열지 않아 데이터베이스가 옛 구조이면, 오류가 나기 전에 안내한다.
-if ($schemaNow < $schemaLatest && !in_array($path, ['/system/status', '/auth/me', '/auth/logout'], true)) {
+if ($schemaNow < $schemaLatest && !in_array($path, ['/system/status', '/auth/me', '/auth/logout', '/auth/callback'], true)) {
     $base = cm_script_base(2);
     json_fail('update_pending', '새 버전 파일이 올라왔지만 아직 마무리하지 않았습니다. 관리자가 주소창에 ' . $base . '/install/ 을 한 번 열어야 쓸 수 있어요.', 503);
 }
