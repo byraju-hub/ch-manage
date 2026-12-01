@@ -60,9 +60,10 @@
 						<td style="white-space:nowrap">{u.requested_at}</td>
 						<td>{nameOf(u.person_id) || '-'}</td>
 						<td>
-							{#if u.is_super}<span class="badge">최고관리자 · 모든 권한</span>
-							{:else if registry.isSuper}
-								<select value={u.grade ?? 'C'} onchange={(e) => registry.setUserGrade(u.id, e.currentTarget.value as Grade)} style="width:auto">
+							{#if u.is_super}<span class="badge">최고관리자</span>{/if}
+							{#if registry.isSuper}
+								<select value={u.grade ?? (u.is_super ? '' : 'C')} onchange={(e) => registry.setUserGrade(u.id, e.currentTarget.value as Grade)} style="width:auto" aria-label="{u.name} 등급">
+									{#if u.is_super && !u.grade}<option value="" disabled>등급 없음 (심방 안 보임)</option>{/if}
 									{#each GRADES as g}<option value={g}>{registry.gradeDef(g)?.name}</option>{/each}
 								</select>
 							{:else}{registry.gradeDef(u.grade)?.name ?? '-'}{/if}
@@ -72,7 +73,7 @@
 			</tbody>
 		</table>
 	</div>
-	<p class="muted" style="font-size:.82rem">연결된 교인·연락처·정지는 통합 로그인 관리 화면에서 바꿉니다. 교적 사용 허가를 거두면 이 목록에서 빠집니다.</p>
+	<p class="muted" style="font-size:.82rem">최고관리자는 모든 권한이 있지만 <b>심방과 특이사항은 A 등급</b>일 때만 보입니다. 연결된 교인·연락처·정지는 통합 로그인 관리 화면에서 바꿉니다. 교적 사용 허가를 거두면 이 목록에서 빠집니다.</p>
 {:else if tab === '등급 대기'}
 	<div class="card">
 		{#each pending as u (u.id)}

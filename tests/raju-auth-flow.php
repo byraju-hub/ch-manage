@@ -280,6 +280,11 @@ $A = new Browser();
 $A->login('admin', 'admin-pass-1');
 $u = $A->enterCm()['j']['data']['user'] ?? [];
 ok(($u['is_super'] ?? false) === true && ($u['status'] ?? '') === '사용', 'raju-auth 최고관리자는 교적 최고관리자로 바로 들어감');
+$r = $A->me();
+ok(($r['j']['data']['user']['grade'] ?? '') === 'A' && ($r['j']['data']['perms']['visit'] ?? false) === true, '첫 최고관리자는 A 등급 (심방·특이사항 가능)', $r['raw']);
+$gid = '44444444-4444-4444-4444-444444444444';
+$r = $A->api('POST', '/sync', ['ops' => [['t' => 'groupNotes', 'id' => $gid, 'set' => ['body' => '시험', 'date' => '2026-12-01', 'author' => '관리자', 'person_id' => null, 'small_group' => null]]]]);
+ok(!str_contains($r['raw'], '권한이 없습니다'), '샘플에 들어 있는 소그룹 특이사항을 저장할 권한이 있음', $r['raw']);
 
 $N = new Browser();
 $N->submit('/auth/signup', '/auth/signup', ['login_id' => 'newbie', 'name' => '새교인', 'password' => 'newbie-pass-1', 'password2' => 'newbie-pass-1', 'member' => '1']);
@@ -297,6 +302,12 @@ $A->api('POST', "/users/$cmId/approve", ['grade' => 'C']);
 $r = $N->me();
 ok(($r['j']['data']['user']['grade'] ?? '') === 'C' && ($r['j']['data']['user']['status'] ?? '') === '사용' && $N->api('GET', '/bootstrap')['status'] === 200, '등급 C 를 정하면 바로 씀');
 ok($N->api('POST', '/users/' . $cmId . '/grade', ['grade' => 'A'])['status'] === 403, '일반 사용자는 등급을 못 바꿈');
+$S2 = new Browser();
+$S2->submit('/auth/signup', '/auth/signup', ['login_id' => 'second', 'name' => '둘째관리', 'password' => 'second-pass-1', 'password2' => 'second-pass-1']);
+$sid2 = (int)pdo()->query("SELECT id FROM au_accounts WHERE login_id = 'second'")->fetchColumn();
+$A->submit("/auth/admin/account?id=$sid2", "/auth/admin/account?id=$sid2", ['act' => 'super_set']);
+$u2 = $S2->enterCm()['j']['data']['user'] ?? [];
+ok(($u2['is_super'] ?? false) === true && array_key_exists('grade', $u2) && $u2['grade'] === null, '그 뒤의 최고관리자는 A 등급이 자동으로 붙지 않음', json_encode($u2, JSON_UNESCAPED_UNICODE));
 
 // 사용 허가를 거두면 교적에서 바로 끝남
 $A->submit("/auth/admin/account?id=$nid", "/auth/admin/account?id=$nid", ['act' => 'grant_suspend', 'app' => 'cm']);

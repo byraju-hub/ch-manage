@@ -124,6 +124,14 @@ function cm_user_for(array $a): array
     }
     $_SESSION['uid'] = (int)$row['id']; // 접속 기록이 쓰는 교적 사용자 번호
     $super = $a['is_manager'] || $a['is_demo']; // 체험 계정은 모든 화면을 보되, guard_demo 가 쓰기를 막는다
+    // 심방은 A 등급만 본다(최고관리자 여부와 관계없이). A 등급이 아직 아무도 없으면 처음 들어온 최고관리자에게 A 를 준다.
+    // (예전에 설치할 때 첫 관리자를 A 등급으로 만든 것과 같다. 그 뒤의 최고관리자는 '관리자 › 사용자 설정'에서 정한다.)
+    if ($a['is_manager'] && !$a['is_demo'] && $row['grade'] === null
+        && !val('SELECT 1 FROM ' . t('users') . " WHERE grade = 'A' AND account_id IS NOT NULL AND COALESCE(is_demo, 0) = 0 LIMIT 1")) {
+        q('UPDATE ' . t('users') . " SET grade = 'A', status = '사용', decided_at = NOW() WHERE id = ?", [$row['id']]);
+        $row['grade'] = 'A';
+        audit('등급 지정', $row['name'], ['grade' => 'A', 'why' => '첫 최고관리자']);
+    }
     return array_merge($row, [
         'account_id' => $a['id'],
         'login_id' => $a['login_id'],
