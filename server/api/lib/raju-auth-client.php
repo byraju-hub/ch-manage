@@ -1,7 +1,7 @@
 <?php
 // SPDX-License-Identifier: MIT
 //
-// raju-auth-client.php — raju-auth 통합 로그인 연결 파일 (연결 규칙 버전 3)
+// raju-auth-client.php — raju-auth 통합 로그인 연결 파일 (연결 규칙 버전 6)
 //
 // Copyright (c) 2026 byraju-hub
 //
@@ -42,7 +42,7 @@ declare(strict_types=1);
 final class RajuAuthClient
 {
     /** 연결 규칙 버전. 표·열·판단 규칙이 바뀌면 올린다. raju-auth 의 meta.contract_version 과 비교한다. */
-    public const CONTRACT = 3;
+    public const CONTRACT = 6;
     /** 입장권 유효 시간(초) */
     public const TICKET_SECONDS = 30;
 
@@ -78,6 +78,26 @@ final class RajuAuthClient
         return $this->authUrl . '/login?' . http_build_query(array_filter([
             'app' => $this->app, 'return' => $this->returnPath($return), 'level' => $level > 1 ? $level : null,
         ]));
+    }
+
+    /**
+     * 조용한 입장 주소 (연결 규칙 6). raju-auth 에 로그인한 브라우저면 입장권을 받아 돌아오고,
+     * 로그인이 끝났거나 사용 허가·보안 수준이 모자라면 아무 화면도 보이지 않고 $return 으로 그냥 돌아온다.
+     * signedInHint() 가 빈 값이 아닐 때만, 한 번씩만 쓴다 (돌아온 뒤 다시 보내지 않도록 프로그램이 표시를 남긴다).
+     */
+    public function silentUrl(string $return = ''): string
+    {
+        return $this->authUrl . '/login?' . http_build_query(['app' => $this->app, 'return' => $this->returnPath($return), 'silent' => 1]);
+    }
+
+    /**
+     * 이 브라우저가 raju-auth 에 로그인했다는 표시(au_who 쿠키, 사이트 전체). 로그인 값이 아니라 세션 번호의 서명이다.
+     * 비어 있으면 로그인하지 않은 방문자. 값이 바뀌면 다른 세션(다시 로그인했거나 계정을 바꿈)이다.
+     */
+    public static function signedInHint(): string
+    {
+        $v = $_COOKIE['au_who'] ?? '';
+        return is_string($v) && preg_match('/^[a-f0-9]{64}$/', $v) ? $v : '';
     }
 
     /** 모든 프로그램에서 로그아웃하는 주소. 이 프로그램의 세션을 지운 뒤 여기로 보낸다. */
@@ -192,7 +212,7 @@ final class RajuAuthClient
         if (!$r || !(int)$r['alive'] || $r['status'] !== 'active') return $this->fail('login', '로그인이 끝났습니다. 다시 로그인해 주세요.', $return);
 
         $access = self::decideAccess($r, $app, $r['grant_status'] === null ? null : ['status' => $r['grant_status'], 'is_manager' => $r['is_manager']]);
-        if (!$access['allowed']) return $this->fail('forbidden', self::denyMessage($access['reason'], (string)$app['name']));
+        if (!$access['allowed']) return $this->fail('forbidden', self::denyMessage($access['reason'], (string)$app['name'], $s['site_kind'] === 'church' ? '교인' : '구성원'));
 
         if ((int)$r['must_change_password'] === 1) return $this->fail('password', '비밀번호를 먼저 바꿔 주세요.', $return);
 
@@ -286,9 +306,9 @@ final class RajuAuthClient
     private function settings(): array
     {
         if ($this->settings === null) {
-            $this->settings = ['level2_hours' => 8, 'level2_idle_minutes' => 30, 'session_idle_hours' => 12];
-            $st = $this->pdo->query("SELECT k, v FROM `{$this->p}settings` WHERE k IN ('level2_hours','level2_idle_minutes','session_idle_hours')");
-            foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) $this->settings[$r['k']] = (int)json_decode($r['v']);
+            $this->settings = ['level2_hours' => 8, 'level2_idle_minutes' => 30, 'session_idle_hours' => 12, 'site_kind' => 'church'];
+            $st = $this->pdo->query("SELECT k, v FROM `{$this->p}settings` WHERE k IN ('level2_hours','level2_idle_minutes','session_idle_hours','site_kind')");
+            foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) $this->settings[$r['k']] = $r['k'] === 'site_kind' ? (string)json_decode($r['v']) : (int)json_decode($r['v']);
         }
         return $this->settings;
     }
@@ -303,17 +323,20 @@ final class RajuAuthClient
         return ['ok' => false, 'reason' => $reason, 'url' => $url, 'message' => $message];
     }
 
-    // ===== 초대 링크 (이 프로그램의 책임자가 만든다) =====
+    // ===== 초대 링크 (이 프로그램의 책임자, 또는 프로그램이 권한을 확인한 담당자가 만든다) =====
 
     /**
      * 초대 링크를 만든다. 링크로 가입하거나 수락하면 교인 확인과 이 프로그램의 사용 허가가 함께 되고,
      * $payload(예: ['dept' => 3, 'role' => 'teacher'])는 pendingInvites() 로 이 프로그램에 전달된다.
+     * 기본은 이 프로그램의 책임자만 만든다. 프로그램 안의 담당자(예: 부서 관리자)에게 맡기려면 $delegated 를 true 로 주는데,
+     * **그 사람이 이 초대를 만들 수 있는지는 프로그램이 먼저 확인해야 한다.** (그래도 이 프로그램을 쓸 수 있는 계정이어야 한다)
      * @return array{id: int, url: string} url 은 사이트 안 경로(/auth/invite?t=…). 원문은 다시 볼 수 없다.
      */
-    public function createInvite(int $creatorId, array $payload = [], int $days = 7, int $maxUses = 1, string $note = ''): array
+    public function createInvite(int $creatorId, array $payload = [], int $days = 7, int $maxUses = 1, string $note = '', bool $delegated = false): array
     {
         $me = $this->account($creatorId);
-        if (!$me || !$me['is_manager'] || $me['is_demo']) throw new RuntimeException('raju-auth: only managers of this app can create invites');
+        if (!$me || $me['is_demo'] || !$me['can_use'] || (!$me['is_manager'] && !$delegated)) throw new RuntimeException('raju-auth: this account cannot create invites');
+        if (($this->app()['signup_mode'] ?? '') === 'private') throw new RuntimeException('raju-auth: private apps have no invites');
         $days = max(1, min(90, $days));
         $maxUses = max(1, min(500, $maxUses));
         $tok = rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
@@ -361,7 +384,8 @@ final class RajuAuthClient
 
     /**
      * 이 계정이 이 프로그램에 들어갈 수 있는가.
-     * 최고관리자는 모든 프로그램에 책임자로 들어간다. "가입 즉시 사용" 프로그램은 정지된 경우만 막는다.
+     * "본인 전용" 프로그램은 사용 허가가 있는 계정만 들어간다(최고관리자·체험 계정 예외 없음).
+     * 그 밖의 프로그램에는 최고관리자가 책임자로 들어간다. "가입 즉시 사용" 프로그램은 정지된 경우만 막는다.
      * "담당자 허가" 프로그램은 사용 허가와 교인 확인이 모두 있어야 한다.
      * @return array{allowed: bool, manager: bool, reason: string}
      */
@@ -370,6 +394,10 @@ final class RajuAuthClient
         $deny = fn(string $why) => ['allowed' => false, 'manager' => false, 'reason' => $why];
         if (($account['status'] ?? '') !== 'active') return $deny('account_inactive');
         if (!(int)$app['enabled']) return $deny('app_disabled');
+        if ($app['signup_mode'] === 'private') {
+            if ((int)($account['is_demo'] ?? 0) === 1 || ($grant['status'] ?? null) !== 'active') return $deny('private_app');
+            return ['allowed' => true, 'manager' => (int)($grant['is_manager'] ?? 0) === 1, 'reason' => ''];
+        }
         // 체험 계정: 모든 프로그램에 들어가되 책임자는 아니다. 각 프로그램은 is_demo 를 보고 가짜 자료를 보여 준다.
         if ((int)($account['is_demo'] ?? 0) === 1) return ['allowed' => true, 'manager' => false, 'reason' => ''];
         if ((int)$account['is_super'] === 1) return ['allowed' => true, 'manager' => true, 'reason' => ''];
@@ -382,14 +410,15 @@ final class RajuAuthClient
         return ['allowed' => true, 'manager' => $manager, 'reason' => ''];
     }
 
-    public static function denyMessage(string $reason, string $appName): string
+    public static function denyMessage(string $reason, string $appName, string $memberWord = '교인'): string
     {
         return match ($reason) {
             'app_disabled' => "{$appName}은(는) 지금 사용하지 않도록 설정되어 있습니다.",
             'grant_suspended' => "{$appName} 사용이 정지되었습니다. 담당자에게 문의해 주세요.",
             'grant_requested' => "{$appName} 사용 신청을 담당자가 확인하고 있습니다.",
-            'member_unverified' => "{$appName}은(는) 교인 확인을 마친 계정만 쓸 수 있습니다.",
+            'member_unverified' => "{$appName}은(는) {$memberWord} 확인을 마친 계정만 쓸 수 있습니다.",
             'account_inactive' => '사용할 수 없는 계정입니다.',
+            'private_app' => "{$appName}은(는) 본인 전용입니다.",
             default => "{$appName}을(를) 쓸 수 있는 허가가 없습니다. 담당자에게 사용을 신청해 주세요.",
         };
     }
@@ -445,7 +474,12 @@ final class RajuAuthClient
         if (!self::isSafePath($a['base_path']) || !str_ends_with($a['base_path'], '/')) throw new InvalidArgumentException('raju-auth: base_path must be a path ending with /');
         if (!self::isSafePath($a['callback_path'])) throw new InvalidArgumentException('raju-auth: bad callback_path');
         $level = max(1, min(3, (int)($a['required_level'] ?? 2)));
-        $mode = ($a['signup_mode'] ?? 'approval') === 'open' ? 'open' : 'approval';
+        $mode = in_array($a['signup_mode'] ?? '', ['open', 'private'], true) ? $a['signup_mode'] : 'approval';
+        // 본인 전용은 개인 사이트에서만 새로 등록한다
+        if ($mode === 'private') {
+            $kind = $pdo->query("SELECT v FROM `{$prefix}settings` WHERE k = 'site_kind'")->fetchColumn();
+            if (json_decode((string)$kind) !== 'personal') throw new InvalidArgumentException('raju-auth: private apps need a personal site');
+        }
         $pdo->prepare("INSERT INTO `{$prefix}apps` (code, name, base_path, callback_path, required_level, signup_mode, sort_order, app_version)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 ON DUPLICATE KEY UPDATE name = VALUES(name), base_path = VALUES(base_path), callback_path = VALUES(callback_path), app_version = VALUES(app_version)")

@@ -34,7 +34,7 @@
 
 - **프론트엔드**: SvelteKit + `adapter-static`(SPA, `fallback: index.html`), Svelte 5, TypeScript
 - **백엔드**: 프레임워크 없는 PHP. 작은 라우터와 PDO만 사용
-- **인증**: PHP 세션 쿠키(HttpOnly, SameSite=Lax, HTTPS면 Secure). 세션 파일은 `data/sessions` 에 두고 30분 쓰지 않으면 끝난다
+- **인증**: 로그인은 통합 로그인 raju-auth 가 맡는다(7-3). 교적은 자기 세션 쿠키(HttpOnly, SameSite=Lax, HTTPS면 Secure, 파일은 `data/sessions`)에 raju-auth 가 준 상태를 두고 요청마다 확인한다
 - **설치 마법사**: SPA와 별개로 PHP가 직접 그리는 `/install/`
 
 ---
@@ -108,7 +108,7 @@ server/
 | B 교적 관리 | 교적 수정, 내려받기·출력 |
 | C 열람 | 보기만 |
 | D 소그룹 인도자 | 교적 화면은 열 수 없고, 자기 소그룹의 주일 출석 체크(특이사항·기타 의견)만. 서버는 `/leader/…` 외의 요청을 `guard_leader` 로 막는다 |
-| 최고관리자 | 모든 권한 + 가입 승인, 등급 지정·설정, 정지, 임시 비밀번호, 샘플, 일괄 수정, 교인 삭제 |
+| 최고관리자 | 모든 권한 + 등급 지정·설정, 샘플, 일괄 수정, 교인 삭제 (raju-auth 최고관리자와 교적 책임자) |
 
 등급마다 수정·내려받기·사이트 관리는 최고관리자가 바꿀 수 있다. **심방은 A 등급 고정**이고 바꿀 수 없다.
 
@@ -134,7 +134,7 @@ server/
 
 ## 7-2. 보안과 업데이트 안내
 
-- **세션 끊기**: `users.session_epoch` 를 비밀번호 변경·임시 비밀번호 발급 때 올리고, 로그인할 때 세션에 적은 값(`$_SESSION['epoch']`)과 요청마다 비교한다(`current_user()`). 값이 다르면 그 세션은 로그아웃. 비밀번호를 바꾼 그 세션만 새 값으로 이어 가고 세션 번호도 새로 받는다.
+- **세션 끊기**: raju-auth 에서 로그아웃·정지·비밀번호 변경을 하면 다음 요청에서 바로 끝난다(`current_user()`). 0.1.x 의 `users.session_epoch`·`password_hash` 열은 남아 있지만 쓰지 않으며 값은 마이그레이션 010 이 비운다.
 - **보안 헤더**: `X-Content-Type-Options`, `X-Frame-Options: SAMEORIGIN`, `Referrer-Policy`, `Permissions-Policy`(카메라·마이크는 같은 사이트만), `CSP frame-ancestors 'self'`, https 일 때 `HSTS`. 사이트 폴더의 `.htaccess`(`ch-manage-headers` 블록, `/install/` 이 한 번 덧붙임)와 API 응답(`cm_security_headers()`) 양쪽에 둔다. 화면 쪽 `script-src` 는 SvelteKit 이 인라인 스크립트를 넣으므로 제한하지 않는다.
 - **업데이트 마무리 안내**: `api/index.php` 가 DB 의 `schema_version` 이 `migrations/` 의 최신 번호보다 낮으면 `/system/status`·`/auth/me`·`/auth/logout` 외 모두 503 `update_pending`(설치 화면 주소 포함)으로 막는다. `/system/status` 의 `finalize_needed` 는 `.htaccess` 에 규칙 표시가 빠졌을 때 true 이고, 최고관리자 화면 위에 안내를 띄운다.
 
@@ -146,13 +146,13 @@ server/
 - 로그인 전 `/auth/me` 응답에 `privacy: {officer, phone, email}` (교회 정보의 `privacyOfficer/privacyPhone/privacyEmail`, 비면 대표 전화·이메일). 처리방침 화면과 dm/fin 이 읽는다. 쓰기는 교적 교회 설정에서만.
 - 동의 기록(`cm_consents`)의 처리방침 판은 `types.ts` 의 `POLICY_VERSION` 하나. 방침 화면의 시행일도 같은 값.
 
-## 7-3. 통합 로그인(raju-auth)과 재정 관리 연결 (0.2.0, 구조 번호 9)
+## 7-3. 통합 로그인(raju-auth)과 재정 관리 연결 (0.2.0 부터, 구조 번호 9·10)
 
-계정·가입·비밀번호·교인 확인·사용 허가·정지는 같은 DB 의 raju-auth(`au_`)가 맡고, 교적은 등급(A·B·C·D)만 정한다. 이 문서의 다른 절에 남아 있는 자체 로그인 설명(가입 승인, `session_epoch`, 임시 비밀번호)은 0.1.x 기준이다.
+계정·가입·비밀번호·교인 확인·사용 허가·정지는 같은 DB 의 raju-auth(`au_`)가 맡고, 교적은 등급(A·B·C·D)만 정한다.
 
 - 연결 파일 `api/lib/raju-auth-client.php` 는 raju-auth 저장소의 것을 그대로 복사한다(여기서 고치지 않는다). 교적 쪽 연결은 `api/lib/rajuauth.php`.
 - 요청마다 연결 파일로 세션·사용 허가·보안 수준을 확인한다. 백업 되살리기는 수준 3(최근 비밀번호 확인).
-- 마이그레이션 009: `cm_users.account_id` 를 아이디로 raju-auth 계정과 잇는다. 설정(앞글자·주소)은 `meta.raju_auth`.
+- 마이그레이션 009: `cm_users.account_id` 를 아이디로 raju-auth 계정과 잇는다. 설정(앞글자·주소)은 `meta.raju_auth`. 010: 예전 비밀번호 값 지우기. 백업 되살리기는 계정을 만들지 않고 잇기만 하며, 이어지지 않은 줄의 등급은 비운다.
 - 재정 관리: 로그인 이동은 raju-auth 가 맡으므로 0.1.x 의 1회용 입장권 발급은 없앴다. 교적은 재정의 표를 읽거나 쓰지 않고 설치 여부만 확인한다. 폴더 이름·표 접두어는 설정 › 외부 서비스(`meta.finance`).
 - 시험: `php tests/raju-auth-flow.php` (v0.1.4 에서 업그레이드, 새로 설치).
 

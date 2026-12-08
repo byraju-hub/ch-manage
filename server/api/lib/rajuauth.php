@@ -47,12 +47,13 @@ function cm_ra_problem(PDO $pdo, string $auPrefix): string
 /**
  * 교적 사용자(cm_users)를 raju-auth 계정과 잇는다. 아이디가 같으면 같은 사람으로 본다.
  * raju-auth 에 없는 교적 계정은 비밀번호 해시째 만든다(raju-auth 설치 때 가져오지 않은 경우). 체험 계정은 빼놓는다.
- * 백업을 되살린 뒤에도 다시 부른다. 몇 번 불러도 결과가 같다. @return int 새로 이은 수
+ * 백업을 되살린 뒤에도 다시 부르는데, 그때는 $create 를 false 로 주어 잇기만 한다(raju-auth 에서 지운 계정이 옛 비밀번호로 되살아나지 않게).
+ * 몇 번 불러도 결과가 같다. @return int 새로 이은 수
  */
-function cm_ra_link_accounts(PDO $pdo, string $cm, string $au): int
+function cm_ra_link_accounts(PDO $pdo, string $cm, string $au, bool $create = true): int
 {
     $c = 'COLLATE utf8mb4_unicode_ci';
-    $pdo->exec("INSERT INTO `{$au}accounts`
+    if ($create) $pdo->exec("INSERT INTO `{$au}accounts`
             (login_id, password_hash, name, phone, email, status, member_status, member_requested_at, person_id, member_verified_at, is_super, must_change_password, imported_from, created_at, last_login_at)
         SELECT u.login_id, u.password_hash, u.name, COALESCE(u.phone, ''), COALESCE(u.email, ''),
                IF(u.status = '정지', 'suspended', 'active'), IF(u.status = '승인 대기', 'requested', 'verified'),

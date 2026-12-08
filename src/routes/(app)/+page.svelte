@@ -37,7 +37,7 @@
 	// base: 그 주일의 주일 오전 명단 인원, eb: 교육부서에서 위 사람들을 뺀 인원 (각 출석률의 기준)
 	const weekly = $derived(
 		WEEKS.map((date) => {
-			const here = new Set(members.filter(({ p, s }) => (s.cat2 === '청년부' || s.cat2 === '새가족') && registry.attendanceMark(p.id, date)?.present).map(({ p }) => p.id));
+			const here = new Set(members.filter(({ p, s }) => (s.cat2 === '청년부' || s.cat2 === '새가족') && !registry.fromDm(p.id, date) && registry.attendanceMark(p.id, date)?.present).map(({ p }) => p.id));
 			const list = [...new Set([...roster.map((p) => p.id), ...here])];
 			const edu = eduList.filter(({ p }) => !here.has(p.id));
 			return {

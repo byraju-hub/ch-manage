@@ -140,11 +140,15 @@ route('POST', '/backup/restore', function () {
     }
     if (str_starts_with((string)($b['source'] ?? ''), 'upload:')) @unlink($path);
     // 교적 사용자 줄이 백업 시점으로 바뀌었으므로 raju-auth 계정과 다시 잇고, 이 세션을 끝낸다.
+    // 계정은 만들지 않는다. 이어지지 않은 줄은 등급을 비워, 같은 아이디로 새로 가입한 사람이 옛 등급을 물려받지 않게 한다.
     try {
-        cm_ra_link_accounts(db(), cm_config()['prefix'], ra_settings()['prefix']);
+        cm_ra_link_accounts(db(), cm_config()['prefix'], ra_settings()['prefix'], false);
+        q('UPDATE ' . t('users') . " SET grade = NULL, status = '승인 대기' WHERE account_id IS NULL AND is_demo = 0");
     } catch (Throwable $e) {
         cm_log('error', 'relink after restore: ' . $e->getMessage());
     }
+    // 0.1.x 때 만든 백업에 든 예전 비밀번호 값은 남기지 않는다.
+    q('UPDATE ' . t('users') . " SET password_hash = '', must_change_password = 0");
     $who = (string)$u['name'];
     $_SESSION['uid'] = null;
     audit('백업 되살리기', $who, ['backup' => $res['at'], 'rows' => $res['rows'], 'files' => $res['files']]);

@@ -486,6 +486,8 @@ class Registry {
 		return (!!m && Object.keys(m).length > 0) || Object.keys(dm.att[sundayIso] ?? {}).length > 0;
 	}
 	attendanceMark(personId: string, sundayIso: string) { return this.d.attendance[sundayIso]?.[personId]; }
+	// 그 주일의 출석을 부서 관리에서 적었는가. 그러면 교적에서는 출석을 바꾸지 않는다 (부서 관리 기록이 우선)
+	fromDm(personId: string, sundayIso: string): boolean { return dm.att[sundayIso]?.[personId] !== undefined; }
 	setAttendance(sundayIso: string, personId: string, present: boolean, reason: string | null) {
 		if (!this.d.attendance[sundayIso]) this.d.attendance[sundayIso] = {};
 		this.d.attendance[sundayIso][personId] = { present, reason };

@@ -13,7 +13,7 @@ $CM = dirname(__DIR__);
 $RA = realpath(getenv('RAJU_AUTH_DIR') ?: $CM . '/../raju-auth');
 $ENV = __DIR__ . '/env/ra';
 $WWW = $ENV . '/www';
-$PORT = 8097;
+$PORT = (int)(getenv('CM_TEST_PORT') ?: 8097);
 $BASE = "http://127.0.0.1:$PORT";
 $DBNAME = 'cmratest';
 
@@ -158,7 +158,10 @@ function install_raju(bool $import, string $adminPw = 'admin-pass-1'): array
 {
     global $db, $DBNAME;
     $I = new Browser();
-    $I->submit('/auth/install/', '/auth/install/', ['act' => 'check']);
+    global $WWW;
+    $I->get('/auth/install/'); // raju-auth 0.7 부터: 설치 화면을 열면 생기는 확인 코드 파일의 글자를 적어야 한다
+    $codeFile = "$WWW/auth/data/install-code.txt";
+    $I->submit('/auth/install/', '/auth/install/', ['act' => 'check', 'code' => is_file($codeFile) ? trim((string)file_get_contents($codeFile)) : '']);
     $I->submit('/auth/install/', '/auth/install/', ['act' => 'db', 'host' => $db['host'] . ':' . $db['port'], 'name' => $DBNAME, 'user' => $db['user'], 'pass' => $db['pass'], 'prefix' => 'au_']);
     return $I->submit('/auth/install/', '/auth/install/', $import
         ? ['act' => 'install', 'mode' => 'import', 'site' => '시험교회']
@@ -212,6 +215,12 @@ $P->api('POST', "/users/{$ids['stopped']}/status", ['status' => '정지']);
 $grades = pdo()->query('SELECT login_id, status, grade FROM cm_users ORDER BY id')->fetchAll(PDO::FETCH_UNIQUE);
 ok(($grades['office']['grade'] ?? '') === 'B' && ($grades['waiting']['status'] ?? '') === '승인 대기' && ($grades['stopped']['status'] ?? '') === '정지', '계정 5개 준비 (B · D · 승인 대기 · 정지)', json_encode($grades, JSON_UNESCAPED_UNICODE));
 
+// 되살리기 시험에 쓸 예전 버전의 백업 (비밀번호 값이 들어 있다)
+$P->api('POST', '/backup/run', []);
+$oldBackups = glob("$WWW/cm/data/backups/*.cmbak") ?: [];
+ok(count($oldBackups) === 1 && str_contains((string)implode('', gzfile($oldBackups[0])), '"password_hash":"$2y$'), '예전 버전에서 백업 만들기 (비밀번호 값 포함)', implode(',', $oldBackups));
+$oldName = basename($oldBackups[0] ?? '');
+
 // raju-auth 를 교적 계정으로 시작
 $r = install_raju(true);
 ok(str_contains($r['body'], '설치가 끝났습니다'), 'raju-auth 를 "교적 계정으로 시작"으로 설치', $r['body']);
@@ -227,6 +236,7 @@ ok(($g['pastor']['status'] ?? '') === 'active' && ($g['pastor']['is_manager'] ??
     && ($g['waiting']['status'] ?? '') === 'requested' && ($g['stopped']['status'] ?? '') === 'suspended', '가입 승인·대기·정지·최고관리자가 교적 사용 허가로 옮겨짐', json_encode($g));
 ok((int)pdo()->query("SELECT COUNT(*) FROM au_apps WHERE code = 'cm' AND base_path = '/cm/' AND callback_path = '/cm/api/v1/auth/callback'")->fetchColumn() === 1, '교적이 raju-auth 프로그램 목록에 등록됨');
 ok(str_contains((new Browser())->get('/cm/install/')['body'], '이미 설치되어') , '설치 화면을 다시 열어도 그대로');
+ok((int)pdo()->query("SELECT COUNT(*) FROM cm_users WHERE password_hash <> ''")->fetchColumn() === 0, '업그레이드 뒤 교적에 예전 비밀번호 값이 남지 않음');
 
 $O = new Browser();
 $r = $O->me();
@@ -259,6 +269,23 @@ ok(str_contains($r['body'], '정지된 계정'), '정지였던 계정은 로그�
 $PP->submit('/auth/logout', '/auth/logout', []);
 $r = $PP->me();
 ok(array_key_exists('user', $r['j']['data'] ?? []) && $r['j']['data']['user'] === null, 'raju-auth 에서 로그아웃하면 교적 세션도 바로 끝남', $r['raw']);
+
+// 예전 백업 되살리기: raju-auth 에서 지운 계정을 되살리지 않고, 비밀번호 값을 남기지 않는다
+pdo()->exec("DELETE g FROM au_grants g JOIN au_accounts a ON a.id = g.account_id WHERE a.login_id = 'office'");
+pdo()->exec("DELETE FROM au_accounts WHERE login_id = 'office'");
+$R = new Browser();
+$R->login('pastor', 'pastor-pass-1');
+$R->enterCm();
+$r = $R->api('POST', '/backup/restore', ['source' => "saved:$oldName"]);
+ok($r['status'] === 200, '예전 버전의 백업 되살리기', $r['raw']);
+ok((int)pdo()->query("SELECT COUNT(*) FROM au_accounts WHERE login_id = 'office'")->fetchColumn() === 0, '지운 계정은 다시 만들지 않음');
+$o = pdo()->query("SELECT grade, status, account_id, password_hash FROM cm_users WHERE login_id = 'office'")->fetch();
+ok($o && $o['grade'] === null && $o['account_id'] === null && $o['password_hash'] === '', '이어지지 않은 줄은 등급과 비밀번호 값을 비움', json_encode($o, JSON_UNESCAPED_UNICODE));
+ok((int)pdo()->query("SELECT COUNT(*) FROM cm_users WHERE password_hash <> ''")->fetchColumn() === 0, '되살린 뒤에도 비밀번호 값이 없음');
+ok((int)pdo()->query("SELECT COUNT(*) FROM cm_users WHERE login_id IN ('pastor','leader1') AND account_id IS NOT NULL AND grade IS NOT NULL")->fetchColumn() === 2, '남은 계정은 다시 이어지고 등급 유지');
+$R2 = new Browser();
+$R2->login('pastor', 'pastor-pass-1');
+ok(($R2->enterCm()['j']['data']['user']['is_super'] ?? false) === true, '되살린 뒤 최고관리자 로그인');
 
 // ================= B. 새로 설치 =================
 echo "\nB. 새로 설치 (raju-auth → 교적)\n";

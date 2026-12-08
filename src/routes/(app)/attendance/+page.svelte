@@ -87,7 +87,8 @@
 		registry.setAttendance(date, pid, ok, registry.attendanceMark(pid, date)?.reason ?? null);
 	}
 	function note(pid: string, text: string) {
-		registry.setAttendance(date, pid, isPresent(pid), text.trim() || null);
+		// 특이사항만 바꾼다. 부서 관리에서 온 출석 값을 교적 기록에 옮겨 적지 않음
+		registry.setAttendance(date, pid, registry.attendanceMark(pid, date)?.present ?? false, text.trim() || null);
 	}
 
 	// 소그룹 화면의 '출석 등록'으로 들어오면 그 소그룹 위치로 이동
@@ -146,13 +147,14 @@
 		<tbody>
 			{#each shownRows as r (r.p.id)}
 				{@const ok = isPresent(r.p.id)}
+				{@const dmRow = registry.fromDm(r.p.id, date)}
 				<tr class:on={ok} class:first={r.first} id={r.first ? `g-${r.group}` : undefined}>
-					<td><label class="switch"><input type="checkbox" checked={ok} disabled={!registry.perms.edit} onchange={(e) => mark(r.p.id, e.currentTarget.checked)} aria-label="{r.p.name} 출석" /><i></i></label></td>
+					<td><label class="switch"><input type="checkbox" checked={ok} disabled={!registry.perms.edit || dmRow} onchange={(e) => mark(r.p.id, e.currentTarget.checked)} aria-label="{r.p.name} 출석{dmRow ? ' (부서 관리에서 입력)' : ''}" /><i></i></label></td>
 					<td><a href={hrefTo(`/${r.p.id}`)}><b>{r.p.name}</b></a></td>
 					<td>{r.s.title || '-'}</td>
 					<td>{r.group}</td>
 					<td class="muted">{r.community}</td>
-					<td><input value={registry.attendanceMark(r.p.id, date)?.reason ?? ''} disabled={!registry.perms.edit} placeholder={ok ? '' : '결석 사유 (예: 출장, 병환)'} onchange={(e) => note(r.p.id, e.currentTarget.value)} /></td>
+					<td><div class="note">{#if dmRow}<span class="tag" title="이 주일의 출석은 부서 관리에서 입력했습니다. 부서 관리에서 고치세요.">부서 관리</span>{/if}<input value={registry.attendanceMark(r.p.id, date)?.reason ?? ''} disabled={!registry.perms.edit} placeholder={ok ? '' : '결석 사유 (예: 출장, 병환)'} onchange={(e) => note(r.p.id, e.currentTarget.value)} /></div></td>
 				</tr>
 			{:else}
 				<tr><td colspan="6" class="muted">해당 교인이 없습니다.</td></tr>
@@ -183,6 +185,9 @@
 	.cat-ck input { width: auto; margin: 0; }
 	.cat-ck small { color: var(--muted); font-weight: 500; }	.att { table-layout: fixed; min-width: 640px; }
 	.att td { vertical-align: middle; }
+	.note { display: flex; align-items: center; gap: 0.4rem; }
+	.note input { flex: 1; min-width: 0; }
+	.note .tag { flex: none; white-space: nowrap; }
 	.att td:nth-child(-n + 5) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 	.att tr.first td { border-top: 2px solid var(--line-strong); }
 	.att tr.on td { background: var(--teal-50); }
