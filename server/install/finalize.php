@@ -6,6 +6,17 @@ declare(strict_types=1);
 
 const CM_PLACEHOLDER = '/__CM_BASE__';
 
+/** 사이트마다 다른 <head> 내용(탭 이름·아이콘 등)은 소스에 적지 않고 data/head.html 에 둔다.
+ *  data 폴더는 새 버전을 덮어써도 남으므로, 파일이 있으면 설치 마무리 때 화면 파일에 끼워 넣는다. */
+const CM_HEAD_MARK = '<!-- site-head -->';
+
+function cm_site_head(): string
+{
+    $f = CM_ROOT . '/data/head.html';
+    if (!is_file($f)) return '';
+    return trim(preg_replace('/^\xEF\xBB\xBF/', '', (string)file_get_contents($f)));
+}
+
 /** 주소가 http:// 로 들어오면 https:// 로 보내는 규칙. 비밀번호와 교적이 암호화 없이 오가지 않게 한다.
  *  내 컴퓨터(localhost)에서 시험할 때는 건드리지 않고, 호스팅 앞단이 https 를 처리하는 경우(X-Forwarded-Proto)도 인정한다. */
 const CM_HTTPS_RULES = "# ch-manage-https: http 로 들어오면 https 로\n"
@@ -53,7 +64,9 @@ function cm_needs_finalize(): bool
     $index = CM_ROOT . '/index.html';
     if (!is_file($index)) return false;
     $ht = CM_ROOT . '/.htaccess';
-    return str_contains((string)file_get_contents($index), CM_PLACEHOLDER) || !is_file($ht) || !str_contains((string)file_get_contents($ht), 'ch-manage-https') || !str_contains((string)file_get_contents($ht), 'ch-manage-headers');
+    $html = (string)file_get_contents($index);
+    if (cm_site_head() !== '' && !str_contains($html, CM_HEAD_MARK)) return true;
+    return str_contains($html, CM_PLACEHOLDER) || !is_file($ht) || !str_contains((string)file_get_contents($ht), 'ch-manage-https') || !str_contains((string)file_get_contents($ht), 'ch-manage-headers');
 }
 
 /** 화면 파일 안의 자리표시자를 실제 폴더 주소로 바꾸고, 주소 처리용 .htaccess 를 만든다. 바꾼 파일 수를 돌려준다. */
@@ -76,6 +89,17 @@ function cm_finalize_web(): int
         $s = file_get_contents($f->getPathname());
         if ($s === false || !str_contains($s, CM_PLACEHOLDER)) continue;
         if (file_put_contents($f->getPathname(), str_replace(CM_PLACEHOLDER, $base, $s), LOCK_EX) !== false) $changed++;
+    }
+
+    // 사이트 전용 <head> 내용: 글자 인코딩 줄 바로 아래에 한 번만 넣는다.
+    $head = cm_site_head();
+    $index = CM_ROOT . '/index.html';
+    if ($head !== '' && is_file($index)) {
+        $html = (string)file_get_contents($index);
+        if (!str_contains($html, CM_HEAD_MARK)) {
+            $new = preg_replace_callback('/<meta charset=[^>]*>/i', fn($m) => $m[0] . "\n" . CM_HEAD_MARK . "\n" . $head, $html, 1, $n);
+            if ($n === 1 && file_put_contents($index, $new, LOCK_EX) !== false) $changed++;
+        }
     }
 
     // 주소 처리 규칙. 이미 있으면(직접 고친 경우 포함) 건드리지 않는다.
