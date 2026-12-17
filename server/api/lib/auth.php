@@ -96,10 +96,10 @@ function current_user(): ?array
 }
 
 /**
- * raju-auth 계정에 맞는 교적 사용자 줄을 찾거나 만들고, 이름·아이디·연결된 교인을 raju-auth 에 맞춘다.
- * 처음 들어온 사람은 등급 없이 '승인 대기'로 만든다. 최고관리자·책임자가 '관리자 › 사용자 설정'에서 등급을 정한다.
+ * raju-auth 계정의 교적 사용자 줄(cm_users)을 찾고, 없으면 만든다. 로그인할 때와
+ * 사용자 목록이 아직 들어온 적 없는 사람을 미리 올릴 때 같이 쓴다. 세션은 건드리지 않는다.
  */
-function cm_user_for(array $a): array
+function cm_user_row(array $a): array
 {
     $row = row('SELECT * FROM ' . t('users') . ' WHERE account_id = ?', [$a['id']]);
     if (!$row) {
@@ -114,6 +114,16 @@ function cm_user_for(array $a): array
         }
         $row = row('SELECT * FROM ' . t('users') . ' WHERE account_id = ?', [$a['id']]);
     }
+    return $row;
+}
+
+/**
+ * raju-auth 계정에 맞는 교적 사용자 줄을 찾거나 만들고, 이름·아이디·연결된 교인을 raju-auth 에 맞춘다.
+ * 처음 들어온 사람은 등급 없이 '승인 대기'로 만든다. 최고관리자·책임자가 '관리자 › 사용자 설정'에서 등급을 정한다.
+ */
+function cm_user_for(array $a): array
+{
+    $row = cm_user_row($a);
     // 연결된 교인은 raju-auth 가 주인이다. 교적에 없는 교인 번호면 비워 둔다.
     $pid = $a['person_id'] !== null && val('SELECT 1 FROM ' . t('people') . ' WHERE id = ?', [$a['person_id']]) ? $a['person_id'] : null;
     $phone = mb_substr($a['phone'], 0, 20);

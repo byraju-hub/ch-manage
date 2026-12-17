@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 // 사용자 설정(최고관리자): 교적 등급 지정과 등급별 할 수 있는 일.
 // 가입·교인 확인·교적 사용 허가·정지·임시 비밀번호·최고관리자 지정은 raju-auth(통합 로그인) 관리 화면에서 한다.
-// 교적 사용 허가를 받은 사람이 처음 들어오면 등급 없는 줄이 생기고('승인 대기'), 여기서 등급을 정하면 쓸 수 있다.
+// 교적 사용 허가를 받은 사람은 한 번도 들어오지 않았어도 이 목록에 등급 없는 줄('승인 대기')로 올라오고, 여기서 등급을 정하면 쓸 수 있다.
 
 /** raju-auth 에서 온 사람만 (연결 전의 옛 줄·체험 계정 줄은 빼고) */
 function users_list(): array
@@ -11,6 +11,8 @@ function users_list(): array
     $sql = 'SELECT u.*, d.name AS decided_by_name FROM ' . t('users') . ' u LEFT JOIN ' . t('users') . ' d ON d.id = u.decided_by'
         . ' WHERE u.account_id IS NOT NULL AND COALESCE(u.is_demo, 0) = 0'
         . ' ORDER BY (u.grade IS NULL) DESC, u.requested_at DESC, u.id DESC';
+    // raju-auth 에서 교적 사용 허가를 받았지만 아직 한 번도 들어오지 않은 사람도 줄을 만들어 목록에 올린다.
+    foreach (cm_ra_unlisted() as $a) cm_user_row($a);
     // 화면이 보는 상태·최고관리자 표시는 raju-auth 의 값으로 다시 계산한다.
     $rows = rows($sql);
     $out = [];
