@@ -316,7 +316,7 @@ $r = $A->api('POST', '/sync', ['ops' => [['t' => 'groupNotes', 'id' => $gid, 'se
 ok(!str_contains($r['raw'], '권한이 없습니다'), '샘플에 들어 있는 소그룹 특이사항을 저장할 권한이 있음', $r['raw']);
 
 $N = new Browser();
-$N->submit('/auth/signup', '/auth/signup', ['login_id' => 'newbie', 'name' => '새교인', 'password' => 'newbie-pass-1', 'password2' => 'newbie-pass-1', 'member' => '1']);
+$N->submit('/auth/signup', '/auth/signup', ['agree' => '1', 'login_id' => 'newbie', 'name' => '새교인', 'password' => 'newbie-pass-1', 'password2' => 'newbie-pass-1', 'member' => '1']);
 $nid = (int)pdo()->query("SELECT id FROM au_accounts WHERE login_id = 'newbie'")->fetchColumn();
 $A->submit("/auth/admin/account?id=$nid", "/auth/admin/account?id=$nid", ['act' => 'member_verify', 'person_id' => '']);
 $A->submit("/auth/admin/account?id=$nid", "/auth/admin/account?id=$nid", ['act' => 'grant_active', 'app' => 'cm']);
@@ -332,7 +332,7 @@ $r = $N->me();
 ok(($r['j']['data']['user']['grade'] ?? '') === 'C' && ($r['j']['data']['user']['status'] ?? '') === '사용' && $N->api('GET', '/bootstrap')['status'] === 200, '등급 C 를 정하면 바로 씀');
 ok($N->api('POST', '/users/' . $cmId . '/grade', ['grade' => 'A'])['status'] === 403, '일반 사용자는 등급을 못 바꿈');
 $S2 = new Browser();
-$S2->submit('/auth/signup', '/auth/signup', ['login_id' => 'second', 'name' => '둘째관리', 'password' => 'second-pass-1', 'password2' => 'second-pass-1']);
+$S2->submit('/auth/signup', '/auth/signup', ['agree' => '1', 'login_id' => 'second', 'name' => '둘째관리', 'password' => 'second-pass-1', 'password2' => 'second-pass-1']);
 $sid2 = (int)pdo()->query("SELECT id FROM au_accounts WHERE login_id = 'second'")->fetchColumn();
 $A->submit("/auth/admin/account?id=$sid2", "/auth/admin/account?id=$sid2", ['act' => 'super_set']);
 $u2 = $S2->enterCm()['j']['data']['user'] ?? [];
