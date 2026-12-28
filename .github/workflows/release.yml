@@ -35,6 +35,11 @@ jobs:
           sudo apt-get install -y --no-install-recommends php-cli
           find server -name '*.php' -print0 | xargs -0 -n1 php -l >/dev/null
 
+      - name: 화면 검사와 시험
+        run: |
+          npm run check
+          npm test
+
       - name: 배포 zip 만들기
         run: bash scripts/build-release.sh "${GITHUB_REF_NAME:-dev}"
 

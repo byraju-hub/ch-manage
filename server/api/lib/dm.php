@@ -319,7 +319,10 @@ function dm_after_sync(array $ops): void
         foreach ($ops as $op) {
             if (!is_array($op) || !empty($op['del']) || !isset($op['t'], $op['id'])) continue;
             if ($op['t'] === 'people' && array_intersect($watch, array_keys((array)($op['set'] ?? [])))) $ids[(string)$op['id']] = true;
-            if ($op['t'] === 'faithEvents' && isset($op['set']['person_id'])) $ids[(string)$op['set']['person_id']] = true;
+            if ($op['t'] === 'faithEvents') {
+                $pid = $op['set']['person_id'] ?? val('SELECT person_id FROM ' . t('faith_events') . ' WHERE id = ?', [strtolower((string)$op['id'])]);
+                if ($pid) $ids[(string)$pid] = true;
+            }
         }
         if (!$ids) return;
         $ids = array_keys($ids);

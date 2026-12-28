@@ -88,7 +88,8 @@ const iso = (y: number, m: number, d: number) => {
 };
 
 // 칸 하나를 날짜로: 엑셀 날짜 칸, '1962-04-05', '1962.4.5', '1962년 4월 5일', '19620405', '62.4.5'. 비었으면 null, 읽지 못하면 undefined
-export function parseDate(v: unknown): string | null | undefined {
+// past: 생년월일처럼 앞으로의 날짜일 수 없는 칸. 두 자리 연도가 앞날이 되면 1900년대로 읽는다 ('28.3.5' → 1928년)
+export function parseDate(v: unknown, past = false): string | null | undefined {
 	if (v === null || v === undefined || v === '') return null;
 	if (v instanceof Date) return isNaN(v.getTime()) ? undefined : iso(v.getUTCFullYear(), v.getUTCMonth() + 1, v.getUTCDate()) ?? undefined;
 	const s = String(v).trim();
@@ -98,7 +99,12 @@ export function parseDate(v: unknown): string | null | undefined {
 	m = s.match(/^(\d{4})(\d{2})(\d{2})$/);
 	if (m) return iso(+m[1], +m[2], +m[3]) ?? undefined;
 	m = s.match(/^(\d{2})\s*[-./]\s*(\d{1,2})\s*[-./]\s*(\d{1,2})$/);
-	if (m) return iso(+m[1] > 30 ? 1900 + +m[1] : 2000 + +m[1], +m[2], +m[3]) ?? undefined;
+	if (m) {
+		const now = new Date();
+		const at = iso(2000 + +m[1], +m[2], +m[3]);
+		const old = past ? !at || at > `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}` : +m[1] > 30;
+		return iso((old ? 1900 : 2000) + +m[1], +m[2], +m[3]) ?? undefined;
+	}
 	return undefined;
 }
 
@@ -161,7 +167,7 @@ function parseRows(data: unknown[][]): { rows: ImportRow[]; error: string | null
 		const row = blank(i + 1, name, []);
 		const warns = row.warns;
 		const date = (k: 'birth_date' | 'wedding_date' | 'faith_date' | 'reg_date', label: string) => {
-			const d = parseDate(cell(k));
+			const d = parseDate(cell(k), k === 'birth_date');
 			if (d === undefined) warns.push(`${label} '${txt(cell(k))}'을(를) 읽지 못해 비움`);
 			return d ?? null;
 		};

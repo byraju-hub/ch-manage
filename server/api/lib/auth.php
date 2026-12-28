@@ -86,7 +86,15 @@ function current_user(): ?array
     session_boot();
     $state = $_SESSION['raju_auth'] ?? null;
     if (!is_array($state)) return $u = null;
-    $r = ra()->check($state, 0, cm_app_home());
+    // 화면이 저절로 보내는 확인(1분마다 버전 확인 등)은 ?idle=1 을 붙인다. 이것까지 '쓰는 중'으로 세면 자리를 비워도
+    // 30분 잠금이 걸리지 않으므로, raju-auth 가 적는 마지막 사용 시각을 되돌린다.
+    $idle = req_method() === 'GET' && ($_GET['idle'] ?? '') === '1';
+    if ($idle) db()->beginTransaction();
+    try {
+        $r = ra()->check($state, 0, cm_app_home());
+    } finally {
+        if ($idle && db()->inTransaction()) db()->rollBack();
+    }
     if (!$r['ok']) {
         auth_failure($r);
         if ($r['reason'] === 'login' || $r['reason'] === 'forbidden') unset($_SESSION['raju_auth'], $_SESSION['uid']);
@@ -262,7 +270,7 @@ function user_payload(array $u): array
 function audit(string $action, string $target = '', ?array $detail = null): void
 {
     try {
-        session_boot();
+        if (!isset($_SESSION)) session_boot(); // 이미 닫은 세션(오래 걸리는 작업)은 다시 열지 않고 값만 읽는다
         $uid = $_SESSION['uid'] ?? null;
         $who = $uid ? (string)val('SELECT name FROM ' . t('users') . ' WHERE id = ?', [$uid]) : '';
         // 자세한 내용(detail)은 한 줄로 줄여 대상 칸에 붙인다 (접속 기록 표에는 대상 칸 하나뿐)

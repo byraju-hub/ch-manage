@@ -12,6 +12,7 @@ route('GET', '/bootstrap', function () {
 /** 서버 자료의 버전. 다른 사람이 저장하면 올라간다. 화면이 가끔 물어보고, 달라졌으면 다시 받는다. */
 route('GET', '/version', function () {
     require_user();
+    session_write_close(); // 백업이 오래 걸려도 같은 사람의 다른 요청이 기다리지 않게
     // 자동 백업 때가 되었으면, 응답을 먼저 보낸 뒤에 백업한다.
     register_shutdown_function(function () {
         if (function_exists('fastcgi_finish_request')) fastcgi_finish_request();
@@ -98,6 +99,7 @@ route('POST', '/sample/delete', function () {
     $photos = array_column(rows('SELECT photo FROM ' . t('people') . ' WHERE is_sample = 1 AND photo IS NOT NULL'), 'photo');
     $pdo->beginTransaction();
     try {
+        data_lock();
         $n = [];
         // 교인을 지우면 이력·출석·세대원 등 딸린 기록이 함께 지워진다. 소그룹·공동체는 그다음.
         foreach (['visits', 'events', 'people', 'households', 'small_groups', 'communities', 'org_units', 'education_courses'] as $tbl) {

@@ -11,7 +11,8 @@ import { sync } from './sync.svelte.ts';
 import { dm } from './dm.svelte.ts';
 import { CODECS, type Row } from './tables.ts';
 import { hrefTo } from './paths.ts';
-import { categoryPath, currentFaith, currentOffice, currentStatus, officeTitle, registeredOn } from './derive.ts';
+import { categoryPath, currentFaith, currentOffice, currentStatus, latestStatus, liveOffices, officeTitle, registeredOn } from './derive.ts';
+import { birthdaysIn } from './lunar.ts';
 import { isoDate, koreanHolidays, nowStamp, todayIso, type CalItem } from './calendar.ts';
 import { extractCareEvents, type CareEvent } from './care-events.ts';
 import { MAX_CATEGORY_DEPTH, parseRank } from './types.ts';
@@ -48,6 +49,10 @@ export type BulkOp =
 	| { kind: 'faith'; faith: T.FaithKind; date: string | null }
 	| { kind: 'office'; office: T.OfficeName; rank: string; date: string | null; endOld: boolean }
 	| { kind: 'group'; community: string; small_group: string };
+// 교적 카드에서 고치고 지울 수 있는 이력들
+export type HistTable = 'statusEvents' | 'faithEvents' | 'officeTerms' | 'affiliations' | 'educationRecords' | 'notes' | 'consents';
+type HistRow = { id: string; person_id: string };
+const HIST_NAME: Record<HistTable, string> = { statusEvents: '재적 이력', faithEvents: '신급 이력', officeTerms: '직분 이력', affiliations: '봉사', educationRecords: '교육', notes: '담당자 메모', consents: '동의 기록' };
 export interface Data {
 	people: T.Person[];
 	categories: T.Category[];
@@ -111,8 +116,8 @@ class Registry {
 	constructor() {
 		sync.attach({
 			data: () => this.d,
-			reload: () => this.reload(),
-			refreshExtras: () => dm.refresh(),
+			reload: (force, idle) => this.reload(force, idle),
+			refreshExtras: (idle) => dm.refresh(idle),
 			setSaveError: (m) => { this.saveError = m; },
 			// 서버가 사진·로고를 파일로 저장한 뒤 돌려준 주소로 바꿈 (그 사이 또 바꾸지 않았을 때만)
 			applyFileUrl: (t, id, field, sent, url) => {
@@ -130,7 +135,9 @@ class Registry {
 		this.loading = true;
 		this.loadError = '';
 		try {
+			const left = await sync.restoreStash(); // 로그인이 풀리기 직전에 고친 내용이 있으면 먼저 저장
 			this.applyBootstrap(await auth.api('GET', '/bootstrap'));
+			this.saveError = left;
 			this.loaded = true;
 			sync.start();
 			void dm.refresh(); // 부서 관리와 연결되어 있으면 연결 정보와 출석을 받는다
@@ -141,7 +148,14 @@ class Registry {
 		}
 	}
 	/** 다른 사람이 저장했거나 저장이 거절되었을 때: 서버의 값으로 다시 받는다 */
-	async reload() { this.applyBootstrap(await auth.api('GET', '/bootstrap')); }
+	async reload(force = false, idle = false) {
+		const b = await auth.api<Parameters<Registry['applyBootstrap']>[0]>('GET', '/bootstrap', undefined, { idle });
+		if (!auth.user) return; // 받는 사이 로그아웃함
+		// 받는 사이에 또 고쳤으면 그 내용을 덮어쓰지 않고, 저장이 끝난 뒤에 다시 받는다
+		if (!force && sync.hasPending()) { sync.wantRefresh(); return; }
+		sync.discard();
+		this.applyBootstrap(b);
+	}
 	private applyBootstrap(b: { version: number; tables: Record<string, Row[]>; features?: { sms: boolean; ai: boolean; finance?: { available: boolean; path: string } } }) {
 		this.features = { sms: !!b.features?.sms, ai: !!b.features?.ai, finance: { available: !!b.features?.finance?.available, path: b.features?.finance?.path || 'fm' } };
 		const d = emptyData();
@@ -171,7 +185,12 @@ class Registry {
 			Object.assign(this.d, await buildSample());
 			sync.sampleMode = true;
 			try { await sync.flushNow(); } finally { sync.sampleMode = false; }
-			if (this.saveError) return this.saveError;
+			if (this.saveError) {
+				// 나중에 샘플 표시 없이 저장되지 않도록, 보내지 못한 샘플은 버린다
+				const why = this.saveError;
+				await this.reload(true).catch(() => this.unload());
+				return why;
+			}
 			await this.reload();
 			return '';
 		} catch (e) {
@@ -319,12 +338,21 @@ class Registry {
 	// 지금 담임목사 이름 (기본 설정에 적은 이름이 먼저, 없으면 교적의 담임목사)
 	get pastorName(): string { return this.churchInfo.pastorName || this.d.people.find((p) => p.clergy_title === '담임목사')?.name || ''; }
 	// ---- 연간 설정 ----
-	// 저장된 연도 설정이 없으면 기본값(2026년 기준을 그 해에 맞춘 값)
+	// 저장된 연도 설정이 없으면 가장 최근에 저장한 지난 해 설정을 이어서 씀 (표어·말씀은 비움). 그것도 없으면 기본값
 	// 공동체 기준은 지금 공동체 목록에 맞춤 (새로 만든 공동체는 기본 기준, 지운 공동체는 뺌)
 	settingsFor(year: number): YearSettings {
-		const s = this.d.yearSettings?.[year] ?? defaultSettings(year);
+		const s = this.d.yearSettings?.[year] ?? this.carriedSettings(year) ?? defaultSettings(year);
 		const communities = Object.fromEntries(this.communities.map((c) => [c.name, s.communities[c.name] ?? { from: c.from, to: c.to }]));
 		return { ...s, communities };
+	}
+	private carriedSettings(year: number): YearSettings | null {
+		const last = Math.max(...Object.keys(this.d.yearSettings ?? {}).map(Number).filter((y) => y < year));
+		const prev = this.d.yearSettings?.[last];
+		if (!prev) return null;
+		const k = year - last;
+		// 전도회는 해마다 출생 연도를 한 해씩 뒤로 (연간 설정의 '지난해 설정 가져오기'와 같은 규칙)
+		const societies = Object.fromEntries(Object.entries(prev.societies).map(([n, r]) => [n, { from: r.from > 1900 ? r.from + k : r.from, to: r.to < 2100 ? r.to + k : r.to }]));
+		return { ...prev, year, motto: '', verse: '', societies, promoteDate: `${year}${prev.promoteDate.slice(4)}` };
 	}
 	get ys(): YearSettings { return this.settingsFor(new Date().getFullYear()); }
 	saveYearSettings(s: YearSettings) {
@@ -383,7 +411,13 @@ class Registry {
 	}
 	private get who(): string { return this.me?.name ?? '알 수 없음'; }
 	// 로그인·계정은 raju-auth, 등급은 서버(PHP)가 맡습니다. 여기서는 auth 모듈에 넘기기만 합니다. (접속 기록은 서버가 남김)
-	async logout() { await sync.flushNow(); await auth.logout(); this.unload(); }
+	async logout() {
+		await sync.flushNow();
+		if (sync.hasPending() && !confirm('아직 저장하지 못한 내용이 있습니다. 지금 로그아웃하면 그 내용은 사라집니다. 로그아웃할까요?')) return;
+		sync.discard();
+		await auth.logout();
+		this.unload();
+	}
 	get users(): T.AppUser[] { return auth.users; }
 	get opError(): string { return auth.opError; }
 	approveUser(id: string, grade: T.Grade) { return auth.userAction(id, 'approve', { grade }); }
@@ -410,6 +444,8 @@ class Registry {
 	person(id: string) { return this.idx.people.get(id); }
 	statusOf(id: string): T.StatusEvent[] { return this.idx.status.get(id) ?? Registry.none; }
 	faithOf(id: string): T.FaithEvent[] { return this.idx.faith.get(id) ?? Registry.none; }
+	// 지금 맡은 직분 (모든 교인). 명단·조직·통계는 이것을 씀
+	liveTerms = $derived.by(() => [...this.idx.offices.values()].flatMap((l) => liveOffices(l)));
 	officesOf(id: string): T.OfficeTerm[] { return this.idx.offices.get(id) ?? Registry.none; }
 	groupOf(id: string) { return this.idx.groups.get(id); }
 	memberOf(personId: string) { return this.idx.members.get(personId); }
@@ -545,7 +581,7 @@ class Registry {
 	}
 
 	// ---- 캘린더 (달 단위) ----
-	// 음력 생일은 해마다 양력 날짜가 바뀌지만, 지금은 같은 월·일에 '음력' 표시만 합니다. (양력 변환은 앞으로 할 일: PLAN.md)
+	// 음력 생일은 그해의 양력 날짜로 바꿔서 보여 줌 (lunar.ts)
 	calendarItems(year: number, month: number, kinds: Set<string>): CalItem[] {
 		const out: CalItem[] = [];
 		const mm = String(month).padStart(2, '0');
@@ -556,10 +592,8 @@ class Registry {
 				if (!this.statusOf(p.id).length) continue;
 				const s = this.summary(p);
 				if (!s.memberCert) continue;
-				if (p.birth_date && p.birth_date.slice(5, 7) === mm) {
-					const d = Math.min(+p.birth_date.slice(8, 10), last);
-					out.push({ date: `${year}-${mm}-${String(d).padStart(2, '0')}`, kind: '생일', title: `${p.name}${s.title ? ' ' + s.title : ''}`, sub: p.birth_lunar ? '음력 생일' : '양력 생일', person_id: p.id, href: `/${p.id}` });
-				}
+				if (p.birth_date) for (const b of birthdaysIn(p.birth_date, p.birth_lunar, year)) if (b.date.slice(5, 7) === mm)
+					out.push({ date: b.date, kind: '생일', title: `${p.name}${s.title ? ' ' + s.title : ''}`, sub: p.birth_lunar ? `음력 생일 (${+p.birth_date.slice(5, 7)}월 ${+p.birth_date.slice(8)}일)` : '양력 생일', person_id: p.id, href: `/${p.id}` });
 			}
 		}
 		const monthStart = `${year}-${mm}-01`, monthEnd = `${year}-${mm}-${String(last).padStart(2, '0')}`;
@@ -617,10 +651,50 @@ class Registry {
 		this.d.changeLog.unshift({ id: uid(), person_id, at: now(), by: this.who, field, before: null, after });
 	}
 	addStatus(e: Omit<T.StatusEvent, 'id'>) {
-		this.d.statusEvents.push({ ...e, id: uid() });
-		this.syncCategory(e.person_id, e.kind);
+		this.withStatus(e.person_id, () => { this.d.statusEvents.push({ ...e, id: uid() }); });
 		this.change(e.person_id, '재적 이력', `${e.kind} ${e.event_date ?? '(날짜 미상)'}`);
 		this.log('수정', this.person(e.person_id)?.name ?? '');
+	}
+	// 재적 이력을 바꾼 뒤, 지금 상태를 정하는 기록이 달라졌을 때만 교인구분을 맞춤 (지난 기록을 채워 넣을 때는 그대로)
+	private withStatus(person_id: string, change: () => void) {
+		const last = () => { const e = latestStatus(this.d.statusEvents.filter((x) => x.person_id === person_id)); return e && { id: e.id, kind: e.kind }; };
+		const before = last();
+		change();
+		const after = last();
+		if (after && (after.id !== before?.id || after.kind !== before?.kind)) this.syncCategory(person_id, after.kind);
+	}
+	// ---- 이력 고치기·지우기: 잘못 넣은 기록을 바로잡을 때. 바꾸기 전후 내용은 변경 이력에 남음 ----
+	private histText(t: HistTable, r: HistRow): string {
+		const x = r as unknown as Record<string, string | boolean | null | undefined>;
+		const day = (k: string) => String(x[k] ?? '날짜 미상');
+		const parts = t === 'statusEvents' ? [x.kind, day('event_date'), x.reason, x.church]
+			: t === 'faithEvents' ? [x.kind, day('event_date'), x.church, x.officiant]
+			: t === 'officeTerms' ? [x.office, x.rank_status, day('start_date'), x.end_date && `~ ${x.end_date}`, x.church]
+			: t === 'affiliations' ? [x.org, x.role, day('start_date'), x.end_date && `~ ${x.end_date}`]
+			: t === 'educationRecords' ? [this.d.educationCourses.find((c) => c.id === x.course_id)?.name, day('start_date'), x.completed ? `수료 ${day('end_date')}` : '진행 중', x.instructor]
+			: t === 'consents' ? [x.kind, day('consent_date'), x.method, x.guardian_name && `보호자 ${x.guardian_name}`]
+			: [String(x.body ?? '').slice(0, 60)];
+		return parts.filter(Boolean).join(' · ');
+	}
+	updateRecord<K extends HistTable>(t: K, id: string, patch: Partial<Data[K][number]>) {
+		const r = (this.d[t] as HistRow[]).find((x) => x.id === id);
+		if (!r || !this.perms.edit) return;
+		const before = this.histText(t, r);
+		const edit = () => { Object.assign(r, patch); };
+		if (t === 'statusEvents') this.withStatus(r.person_id, edit); else edit();
+		const after = this.histText(t, r);
+		if (before !== after) this.d.changeLog.unshift({ id: uid(), person_id: r.person_id, at: now(), by: this.who, field: `${HIST_NAME[t]} 수정`, before, after });
+		this.log('수정', this.person(r.person_id)?.name ?? '');
+	}
+	removeRecord(t: HistTable, id: string) {
+		const r = (this.d[t] as HistRow[]).find((x) => x.id === id);
+		if (!r || !this.perms.edit) return;
+		const pid = r.person_id;
+		const before = this.histText(t, r);
+		const drop = () => { (this.d as unknown as Record<string, HistRow[]>)[t] = (this.d[t] as HistRow[]).filter((x) => x.id !== id); };
+		if (t === 'statusEvents') this.withStatus(pid, drop); else drop();
+		this.d.changeLog.unshift({ id: uid(), person_id: pid, at: now(), by: this.who, field: `${HIST_NAME[t]} 삭제`, before, after: null });
+		this.log('수정', this.person(pid)?.name ?? '');
 	}
 	// 재적 이력이 기준: 이력을 남기면 교인구분 1단계를 자동으로 맞춤
 	//  별세 → 별세, 전출 → 이사/이민, 제적·보관 → 보관, 보류 → 3단계 '불출석', 등록·전입·복적 → 교인(장년·예배출석)
@@ -669,6 +743,9 @@ class Registry {
 		this.log('수정', this.person(e.person_id)?.name ?? '');
 	}
 	addOffice(e: Omit<T.OfficeTerm, 'id'>) {
+		// 같은 직분의 앞선 기록은 새 기록이 시작하는 날로 마침 (시무 → 은퇴). 날짜를 모르면 그대로 두어도 나중 기록이 지금 값이 됨
+		if (e.start_date) for (const t of this.d.officeTerms)
+			if (t.person_id === e.person_id && t.office === e.office && !t.end_date && t.rank_status !== '사임' && (t.start_date ?? '') <= e.start_date) t.end_date = e.start_date;
 		this.d.officeTerms.push({ ...e, id: uid() });
 		this.change(e.person_id, '직분 이력', `${e.office} ${e.rank_status} ${e.start_date ?? '(날짜 미상)'}${e.church ? ` · ${e.church}` : ''}`);
 		this.log('수정', this.person(e.person_id)?.name ?? '');
@@ -696,7 +773,7 @@ class Registry {
 				const live = this.d.officeTerms.filter((t) => t.person_id === id && !t.end_date);
 				if (live.some((t) => t.office === op.office && t.rank_status === rank_status)) continue;
 				// 지금 직분은 새 직분 시작일(없으면 오늘)로 마침 처리
-				if (op.endOld) for (const t of live) t.end_date = op.date ?? today;
+				for (const t of live) if (op.endOld || t.office === op.office) t.end_date = op.date ?? today;
 				this.d.officeTerms.push({ id: uid(), person_id: id, office: op.office, rank_status, start_date: op.date, end_date: null, church: null, note: null });
 				if (op.office === '목사' || op.office === '전도사') p.clergy_title = clergy;
 				this.change(id, '직분 이력(일괄)', `${op.office} ${clergy ?? rank_status} ${op.date ?? '(날짜 미상)'}`);
@@ -868,11 +945,21 @@ class Registry {
 		this.change(r.person_id, '교육', `${this.d.educationCourses.find((c) => c.id === r.course_id)?.name ?? ''} ${r.completed ? '수료' : '시작'}`);
 		this.save();
 	}
+	// 새가족 교육 과정의 번호. 과정이 하나도 없으면(새로 설치한 교회) 만들어 줌
+	newcomerCourseId(create = false): string {
+		const list = this.d.educationCourses;
+		const c = list.find((x) => x.name.includes('새가족')) ?? list[0];
+		if (c || !create) return c?.id ?? '';
+		const id = uid();
+		this.d.educationCourses.push({ id, name: '새가족 교육' });
+		return id;
+	}
 	completeEducation(id: string, date: string) {
 		const r = this.d.educationRecords.find((x) => x.id === id);
 		if (r) {
-			r.completed = true; r.end_date = date; r.note = null;
-			this.change(r.person_id, '교육', '새가족 교육 수료');
+			r.completed = true; r.end_date = date;
+			if (r.note === '진행 중') r.note = null; // 자동으로 붙인 말만 뺌
+			this.change(r.person_id, '교육', `${this.d.educationCourses.find((c) => c.id === r.course_id)?.name ?? '교육'} 수료`);
 			this.save();
 		}
 	}
@@ -1104,11 +1191,21 @@ class Registry {
 
 	// ---- 세대 ----
 	createHousehold(address: string | null) {
-		const nextNo = `H-${String(this.d.households.length + 1).padStart(3, '0')}`;
+		// 지금 있는 가장 큰 번호 다음 (중간 세대를 지워도 번호가 겹치지 않게)
+		const max = this.d.households.reduce((m, h) => Math.max(m, +(h.no.match(/^H-(\d+)$/)?.[1] ?? 0)), 0);
+		const nextNo = `H-${String(max + 1).padStart(3, '0')}`;
 		const h: T.Household = { id: uid(), no: nextNo, zip: null, address, home_phone: null, note: null };
 		this.d.households.push(h);
 		this.save();
 		return h;
+	}
+	// 세대원이 없는 세대만 지움
+	deleteHousehold(id: string): boolean {
+		const h = this.d.households.find((x) => x.id === id);
+		if (!h || this.d.householdMembers.some((m) => m.household_id === id)) return false;
+		this.d.households = this.d.households.filter((x) => x.id !== id);
+		this.log('수정', `세대 ${h.no} 삭제`);
+		return true;
 	}
 	private nextOrder(household_id: string) {
 		return Math.max(0, ...this.membersOfHousehold(household_id).map((m) => m.sort_order)) + 1;

@@ -2,7 +2,9 @@
 	import { hrefTo } from '#lib/registry/paths.ts';
 	// 명단: 생일, 직분자, 학습·세례 대상자, 교세 통계 (공동체·소그룹별 명단은 '공동체' 메뉴로 옮김)
 	import { registry } from '#lib/registry/store.svelte.ts';
-	import { ageOf } from '#lib/registry/derive.ts';
+	import { ageOf, liveOffices } from '#lib/registry/derive.ts';
+	import { todayIso } from '#lib/registry/calendar.ts';
+	import { daysBetween, nextBirthday } from '#lib/registry/lunar.ts';
 
 	const tabs = ['생일', '직분자 명단', '학습·세례 대상자', '개인정보 동의', '교세 통계'];
 	let tab = $state(tabs[0]);
@@ -11,27 +13,23 @@
 	const all = $derived(registry.d.people.map((p) => ({ p, s: registry.summary(p) })));
 	const active = $derived(all.filter(({ s }) => s.memberCert));
 
-	// 생일: 음력이면 그해 양력으로 바꿔 보여야 함 (여기서는 표시만)
-	const days = (md: string) => {
-		const t = new Date();
-		const [m, d] = md.split('-').map(Number);
-		let n = new Date(t.getFullYear(), m - 1, d);
-		const t0 = new Date(t.getFullYear(), t.getMonth(), t.getDate());
-		if (n < t0) n = new Date(t.getFullYear() + 1, m - 1, d);
-		return Math.round((+n - +t0) / 864e5);
-	};
+	// 생일: 음력이면 그해 양력 날짜로 바꿔 보여 줌
 	const upcoming = $derived.by(() => {
 		const lim = mode === 'week' ? 7 : 31;
-		const out: { name: string; id: string; kind: string; date: string; d: number; lunar: boolean }[] = [];
+		const from = todayIso();
+		const out: { name: string; id: string; date: string; d: number; lunar: string }[] = [];
 		for (const { p } of active) {
-			if (p.birth_date) { const md = p.birth_date.slice(5); const d = days(md); if (d <= lim) out.push({ name: p.name, id: p.id, kind: '생일', date: p.birth_date, d, lunar: p.birth_lunar }); }
+			const b = p.birth_date ? nextBirthday(p.birth_date, p.birth_lunar, from) : null;
+			if (!b) continue;
+			const d = daysBetween(from, b.date);
+			if (d <= lim) out.push({ name: p.name, id: p.id, date: b.date, d, lunar: p.birth_lunar ? `음력 ${+p.birth_date!.slice(5, 7)}월 ${+p.birth_date!.slice(8)}일` : '' });
 		}
 		return out.sort((a, b) => a.d - b.d);
 	});
 
 	const officers = $derived(
 		all
-			.flatMap(({ p }) => registry.officesOf(p.id).filter((t) => !t.end_date && t.rank_status !== '사임').map((t) => ({ p, t })))
+			.flatMap(({ p }) => liveOffices(registry.officesOf(p.id)).map((t) => ({ p, t })))
 			.sort((a, b) => a.t.office.localeCompare(b.t.office, 'ko') || a.p.name.localeCompare(b.p.name, 'ko'))
 	);
 
@@ -65,18 +63,16 @@
 
 {#if tab === '생일'}
 	<div class="card">
-		<div class="row"><button class:ghost={mode !== 'week'} onclick={() => (mode = 'week')}>이번 주</button><button class:ghost={mode !== 'month'} onclick={() => (mode = 'month')}>이번 달(31일)</button></div>
-		<table class="sm"><thead><tr><th>이름</th><th>구분</th><th>날짜</th><th>며칠 뒤</th></tr></thead><tbody>
-			{#each upcoming as u}<tr><td><a href={hrefTo(`/${u.id}`)}>{u.name}</a></td><td>{u.kind}</td><td>{u.date}{u.lunar ? ' (음력)' : ''}</td><td>{u.d === 0 ? '오늘' : `${u.d}일`}</td></tr>{:else}<tr><td colspan="4" class="muted">해당 없음</td></tr>{/each}
+		<div class="row"><button class:ghost={mode !== 'week'} onclick={() => (mode = 'week')}>앞으로 7일</button><button class:ghost={mode !== 'month'} onclick={() => (mode = 'month')}>앞으로 31일</button></div>
+		<table class="sm"><thead><tr><th>이름</th><th>날짜</th><th>며칠 뒤</th></tr></thead><tbody>
+			{#each upcoming as u}<tr><td><a href={hrefTo(`/${u.id}`)}>{u.name}</a></td><td>{u.date}{u.lunar ? ` (${u.lunar})` : ''}</td><td>{u.d === 0 ? '오늘' : `${u.d}일`}</td></tr>{:else}<tr><td colspan="3" class="muted">해당 없음</td></tr>{/each}
 		</tbody></table>
-		<p class="muted">더 필요한 것: 음력 생일은 그해 양력으로 바꿔 보여야 함 (지금 화면은 음력 표시만).</p>
 	</div>
 {:else if tab === '직분자 명단'}
 	<div class="card">
 		<table class="sm"><thead><tr><th>직분</th><th>구분</th><th>이름</th><th>시작일</th></tr></thead><tbody>
 			{#each officers as { p, t }}<tr><td>{t.office}</td><td>{t.rank_status}</td><td><a href={hrefTo(`/${p.id}`)}>{p.name}</a></td><td>{t.start_date ?? '미상'}</td></tr>{/each}
 		</tbody></table>
-		<p class="muted">더 필요한 것: 임직일이 비어 있는 사람이 많을 수 있음.</p>
 	</div>
 {:else if tab === '학습·세례 대상자'}
 	<div class="card">
@@ -84,7 +80,7 @@
 		<table class="sm"><thead><tr><th>이름</th><th>나이</th><th>신급</th><th>등록일</th></tr></thead><tbody>
 			{#each targets as { p, s }}<tr><td><a href={hrefTo(`/${p.id}`)}>{p.name}</a></td><td>{ageOf(p.birth_date) ?? '-'}</td><td>{s.faith}</td><td>{s.registered ?? '미상'}</td></tr>{:else}<tr><td colspan="4" class="muted">해당 없음</td></tr>{/each}
 		</tbody></table>
-		<p class="muted">더 필요한 것: 신급 '미확인'을 먼저 확인해야 정확함.</p>
+		<p class="muted">신급이 '미확인'인 사람도 함께 나옵니다. 이미 세례를 받았다면 교적 카드에 신급 기록을 넣어 주세요.</p>
 	</div>
 {:else if tab === '개인정보 동의'}
 	<div class="card">
@@ -94,7 +90,7 @@
 			{#each consentShown.slice(0, 300) as r}<tr><td><a href={hrefTo(`/${r.p.id}`)}>{r.p.name}</a></td><td>{r.age ?? '-'}</td><td>{r.miss.join(' · ')}</td></tr>{:else}<tr><td colspan="3" class="muted">동의 기록이 빠진 교인이 없습니다.</td></tr>{/each}
 		</tbody></table>
 		{#if consentShown.length > 300}<p class="muted">처음 300명만 보여 드립니다. 동의를 받은 만큼 줄어듭니다.</p>{/if}
-		<p class="muted">이름을 누르면 교적 카드가 열리고, '메모·동의' 탭의 '동의 기록'에서 동의한 날짜와 방법(서면·구두·앱)을 남길 수 있습니다. 등록카드 동의 문구와 부모님 동의서 서식은 docs/privacy-forms.html 에 있습니다.</p>
+		<p class="muted">이름을 누르면 교적 카드가 열리고, '메모·동의' 탭의 '동의 기록'에서 동의한 날짜와 방법(서면·구두·앱)을 남길 수 있습니다.</p>
 	</div>
 {:else}
 	<div class="grid">
@@ -111,5 +107,4 @@
 			{#each bands as [label, lo, hi]}<tr><td>{label}</td>
 				{#each ['M', 'F'] as g}<td>{count(({ p, s }) => s.memberCert && p.gender === g && (ageOf(p.birth_date) ?? -1) >= lo && (ageOf(p.birth_date) ?? -1) <= hi)}</td>{/each}</tr>{/each}
 		</tbody></table></div>
-	<p class="muted">더 필요한 것: 노회(합동) 보고 서식</p>
 {/if}

@@ -171,7 +171,15 @@ function install_raju(bool $import, string $adminPw = 'admin-pass-1'): array
 function install_cm_until_step4(Browser $I): void
 {
     global $db, $DBNAME;
-    $I->submit('/cm/install/', '/cm/install/', ['act' => 'check']);
+    global $WWW;
+    // 확인 코드는 화면을 처음 열 때 만들어진다. 코드를 묻지 않던 옛 판(0.1.x)은 이 칸을 무시한다.
+    $I->req('GET', '/cm/install/');
+    $codeFile = "$WWW/cm/data/install-code.txt";
+    if (is_file($codeFile)) {
+        $r = $I->submit('/cm/install/', '/cm/install/', ['act' => 'check', 'code' => 'wrong']);
+        ok(str_contains($r['body'], '설치 확인 코드가 맞지 않아요'), '설치 확인 코드가 틀리면 설치를 시작할 수 없음', $r['body']);
+    }
+    $I->submit('/cm/install/', '/cm/install/', ['act' => 'check', 'code' => is_file($codeFile) ? trim((string)file_get_contents($codeFile)) : '']);
     $I->submit('/cm/install/', '/cm/install/', ['act' => 'db', 'host' => $db['host'] . ':' . $db['port'], 'name' => $DBNAME, 'user' => $db['user'], 'pass' => $db['pass'], 'prefix' => 'cm_']);
     $I->submit('/cm/install/', '/cm/install/', ['act' => 'church', 'church' => '시험교회', 'unit1' => '공동체', 'unit2' => '소그룹']);
 }
@@ -343,6 +351,108 @@ $A->submit("/auth/admin/account?id=$nid", "/auth/admin/account?id=$nid", ['act' 
 $r = $N->me();
 ok(array_key_exists('user', $r['j']['data'] ?? []) && $r['j']['data']['user'] === null && ($r['j']['data']['loginReason'] ?? '') === 'forbidden', 'raju-auth 에서 교적 사용을 정지하면 바로 끝나고, raju-auth 첫 화면으로 안내', $r['raw']);
 ok(!in_array('newbie', array_column($A->api('GET', '/users')['j']['data']['users'] ?? [], 'login_id'), true), '사용자 목록에서도 빠짐');
+
+// ----- 저장: 세대 번호 겹침 · 사진 바꾸기 · 묶음이 거절될 때 사진 지키기 -----
+$uuid = fn(int $n) => sprintf('55555555-5555-4555-8555-%012d', $n);
+$sync = fn(array $ops) => $A->api('POST', '/sync', ['ops' => $ops]);
+$png = fn(int $c) => (function () use ($c) { $im = imagecreatetruecolor(4, 4); imagefill($im, 0, 0, $c); ob_start(); imagepng($im); return 'data:image/png;base64,' . base64_encode((string)ob_get_clean()); })();
+$photos = fn() => array_map('basename', glob("$WWW/cm/data/uploads/photos/*") ?: []);
+$r = $sync([['t' => 'households', 'id' => $uuid(1), 'set' => ['no' => 'H-001']]]);
+ok($r['status'] === 200 && ($r['j']['data']['refresh'] ?? null) === false, '세대 저장', $r['raw']);
+$r = $sync([['t' => 'households', 'id' => $uuid(2), 'set' => ['no' => 'H-001']]]);
+ok($r['status'] === 200 && ($r['j']['data']['refresh'] ?? null) === true && pdo()->query("SELECT no FROM cm_households WHERE id = '{$uuid(2)}'")->fetchColumn() === 'H-002', '두 사람이 같은 세대 번호로 저장하면 뒤의 것에 다음 번호', $r['raw']);
+$person = $uuid(10);
+if (function_exists('imagecreatetruecolor')) {
+    $r = $sync([['t' => 'people', 'id' => $person, 'set' => ['name' => '사진인', 'photo' => $png(0xff0000)]]]);
+    $first = $photos();
+    ok($r['status'] === 200 && count($first) === 1, '사진 저장', $r['raw']);
+    $r = $sync([['t' => 'people', 'id' => $person, 'set' => ['photo' => $png(0x00ff00)]], ['t' => 'people', 'id' => $uuid(11), 'set' => ['name' => '']]]);
+    ok($r['status'] === 422 && $photos() === $first, '묶음이 거절되면 예전 사진이 그대로 남음', $r['raw'] . json_encode($photos()));
+    $r = $sync([['t' => 'people', 'id' => $person, 'set' => ['photo' => $png(0x0000ff)]]]);
+    ok($r['status'] === 200 && count($photos()) === 1 && $photos() !== $first, '사진을 바꾸면 예전 파일은 지워짐', $r['raw'] . json_encode($photos()));
+} else {
+    echo "(gd 가 없어 사진 시험은 건너뜀)\n";
+    $sync([['t' => 'people', 'id' => $person, 'set' => ['name' => '사진인']]]);
+}
+
+// ----- 백업 되살리기: 이 서버의 연결 정보와 증명서 번호를 지킨다 -----
+pdo()->exec("INSERT INTO cm_meta (k, v) VALUES ('cert_seq_2026', '3') ON DUPLICATE KEY UPDATE v = '3'");
+$r = $A->api('POST', '/backup/run', []);
+$bk = basename((string)(glob("$WWW/cm/data/backups/cm-manual-*")[0] ?? ''));
+ok($r['status'] === 200 && $bk !== '', '백업 보관', $r['raw']);
+$ver = (int)pdo()->query("SELECT v FROM cm_meta WHERE k = 'data_version'")->fetchColumn();
+pdo()->exec("UPDATE cm_meta SET v = '9' WHERE k = 'cert_seq_2026'");
+pdo()->exec("INSERT INTO cm_meta (k, v) VALUES ('int_solapi', 'KEEP'), ('dm_prefix', 'keep_') ON DUPLICATE KEY UPDATE v = VALUES(v)");
+$linkNow = pdo()->query("SELECT v FROM cm_meta WHERE k = 'raju_auth'")->fetchColumn();
+$sync([['t' => 'people', 'id' => $person, 'set' => ['name' => '바뀐이름']]]);
+$logs = (int)pdo()->query('SELECT COUNT(*) FROM cm_access_log')->fetchColumn();
+$r = $A->api('POST', '/backup/restore', ['source' => "saved:$bk"]);
+ok($r['status'] === 200, '백업 되살리기', $r['raw']);
+$meta = pdo()->query('SELECT k, v FROM cm_meta')->fetchAll(PDO::FETCH_KEY_PAIR);
+ok(pdo()->query("SELECT name FROM cm_people WHERE id = '$person'")->fetchColumn() === '사진인', '교인 자료는 백업 때로 돌아감');
+ok($meta['cert_seq_2026'] === '9', '증명서 번호는 뒤로 돌아가지 않음', json_encode($meta));
+ok(($meta['int_solapi'] ?? '') === 'KEEP' && ($meta['dm_prefix'] ?? '') === 'keep_' && $meta['raju_auth'] === $linkNow, '외부 서비스 키와 다른 프로그램 연결은 지금 것을 지킴');
+ok((int)$meta['data_version'] > $ver, '자료 버전은 앞으로만 감', json_encode([$ver, $meta['data_version']]));
+ok((int)pdo()->query('SELECT COUNT(*) FROM cm_access_log')->fetchColumn() >= $logs, '되살려도 접속 기록은 줄지 않음');
+$u = $A->enterCm()['j']['data']['user'] ?? [];
+ok(($u['is_super'] ?? false) === true && ($u['grade'] ?? '') === 'A', '되살린 뒤 같은 아이디로 다시 이어짐', json_encode($u, JSON_UNESCAPED_UNICODE));
+pdo()->exec("DELETE FROM cm_meta WHERE k IN ('int_solapi', 'dm_prefix')");
+
+// ----- 개인정보 정리 -----
+$g = $uuid(20); $k = $uuid(21);
+$r = $sync([
+    ['t' => 'people', 'id' => $g, 'set' => ['name' => '떠난이', 'phone' => '010-0000-0001']], ['t' => 'people', 'id' => $k, 'set' => ['name' => '돌아온이', 'phone' => '010-0000-0002']],
+    ['t' => 'statusEvents', 'id' => $uuid(22), 'set' => ['person_id' => $g, 'kind' => '전출', 'event_date' => '2010-01-01']],
+    ['t' => 'statusEvents', 'id' => $uuid(23), 'set' => ['person_id' => $k, 'kind' => '전출', 'event_date' => '2010-01-01']],
+    ['t' => 'statusEvents', 'id' => $uuid(24), 'set' => ['person_id' => $k, 'kind' => '복적']],
+    ['t' => 'visits', 'id' => $uuid(25), 'set' => ['person_id' => $g, 'visit_date' => '2009-01-01', 'kind' => '일반', 'method' => '대면', 'pastor' => '김목사', 'content' => '병문안']],
+    ['t' => 'events', 'id' => $uuid(26), 'set' => ['kind' => '성도', 'date' => '2009-01-02', 'title' => '수술', 'person_id' => $g]],
+    ['t' => 'consents', 'id' => $uuid(27), 'set' => ['person_id' => $g, 'kind' => '교적 등록', 'policy_version' => '1', 'consent_date' => '2009-01-01', 'method' => '서면', 'guardian_name' => '보호자']],
+]);
+ok($r['status'] === 200, '정리 시험 자료 저장', $r['raw']);
+$r = $A->api('POST', '/retention/run', []);
+$row = pdo()->query("SELECT name, phone, purged_on FROM cm_people WHERE id = '$g'")->fetch(PDO::FETCH_ASSOC);
+ok($r['status'] === 200 && $row['name'] === '떠난이' && $row['phone'] === null && $row['purged_on'] !== null, '전출 5년이 지난 교인의 인적사항을 지우고 이름은 남김', $r['raw']);
+ok((int)pdo()->query("SELECT (SELECT COUNT(*) FROM cm_visits WHERE person_id = '$g') + (SELECT COUNT(*) FROM cm_events WHERE person_id = '$g') + (SELECT COUNT(*) FROM cm_consents WHERE person_id = '$g' AND guardian_name IS NOT NULL)")->fetchColumn() === 0, '심방 기록·성도 일정·보호자 이름도 지움');
+ok(pdo()->query("SELECT phone FROM cm_people WHERE id = '$k'")->fetchColumn() === '010-0000-0002', '날짜 모르는 복적으로 돌아온 교인은 지우지 않음');
+ok(count(glob("$WWW/cm/data/backups/cm-purge-*") ?: []) === 1 && count(glob("$WWW/cm/data/backups/cm-pre-*") ?: []) === 1, '정리 직전 보관본은 되살리기 직전 보관본과 따로 둠');
+
+$r = $A->req('GET', '/cm/api/v1/backup/download');
+ok($r['status'] === 200 && str_starts_with($r['body'], "\x1f\x8b") && !glob("$WWW/cm/data/backups/dl-*"), '백업 내려받기, 임시 파일이 남지 않음');
+
+// ----- 소그룹 인도자 화면: 지금 재적·직분 규칙 -----
+$gid = $uuid(30);
+$people = [[31, '인도자', [['등록', '2020-01-01']], [['권사', '시무', '2000-01-01'], ['권사', '은퇴', '2020-01-01']]], [32, '떠난교인', [['등록', '2020-01-01'], ['전출', null]], []], [33, '남은교인', [['등록', '2020-01-01']], []]];
+$ops = [];
+foreach ($people as [$n, $name, $sts, $ofs]) {
+    $ops[] = ['t' => 'people', 'id' => $uuid($n), 'set' => ['name' => $name]];
+    foreach ($sts as $i => $x) $ops[] = ['t' => 'statusEvents', 'id' => $uuid($n * 100 + $i), 'set' => ['person_id' => $uuid($n), 'kind' => $x[0], 'event_date' => $x[1]]];
+    foreach ($ofs as $i => $x) $ops[] = ['t' => 'officeTerms', 'id' => $uuid($n * 100 + 50 + $i), 'set' => ['person_id' => $uuid($n), 'office' => $x[0], 'rank_status' => $x[1], 'start_date' => $x[2]]];
+}
+$r = $sync($ops);
+$cid = (string)pdo()->query('SELECT id FROM cm_communities LIMIT 1')->fetchColumn();
+if ($cid === '') { $cid = 'c1'; pdo()->exec("INSERT INTO cm_communities (id, name) VALUES ('c1', '시험공동체')"); }
+pdo()->exec("INSERT INTO cm_small_groups (id, community_id, name, leader_id) VALUES ('$gid', '$cid', '시험소그룹', '{$uuid(31)}')");
+foreach ([31, 32, 33] as $n) pdo()->exec("INSERT INTO cm_person_groups (person_id, small_group_id) VALUES ('{$uuid($n)}', '$gid')");
+pdo()->exec("UPDATE au_accounts SET is_super = 0 WHERE login_id = 'second'");
+$A->submit("/auth/admin/account?id=$sid2", "/auth/admin/account?id=$sid2", ['act' => 'member_verify', 'person_id' => '']);
+$A->submit("/auth/admin/account?id=$sid2", "/auth/admin/account?id=$sid2", ['act' => 'grant_active', 'app' => 'cm']);
+$S2->enterCm();
+pdo()->exec("UPDATE cm_users SET person_id = '{$uuid(31)}', grade = 'D' WHERE login_id = 'second'");
+pdo()->exec("UPDATE au_accounts SET person_id = '{$uuid(31)}' WHERE login_id = 'second'"); // 교인 연결은 raju-auth 의 값이 기준
+$g = $S2->api('GET', '/leader/groups');
+$sun = $g['j']['data']['sundays'][0] ?? '';
+$r = $S2->api('GET', "/leader/roster?group=$gid&sunday=" . (is_array($sun) ? ($sun['date'] ?? '') : $sun));
+ok($r['status'] === 200 && str_contains($r['raw'], '남은교인') && !str_contains($r['raw'], '떠난교인') && str_contains($r['raw'], '은퇴'), '인도자 명단: 날짜 모르는 전출은 빠지고, 은퇴한 직분으로 나옴', $g['raw'] . $r['raw']);
+
+// 화면이 저절로 보내는 확인은 '쓰는 중'으로 세지 않는다
+$active = fn() => (string)pdo()->query("SELECT MIN(s.l2_active_at) FROM au_sessions s JOIN au_accounts a ON a.id = s.account_id WHERE a.login_id = 'admin'")->fetchColumn();
+pdo()->exec("UPDATE au_sessions s JOIN au_accounts a ON a.id = s.account_id SET s.l2_active_at = NOW() - INTERVAL 10 MINUTE WHERE a.login_id = 'admin'");
+$before = $active();
+$r = $A->api('GET', '/version?idle=1');
+ok($r['status'] === 200 && $active() === $before, '저절로 보내는 확인은 30분 시간을 새로 세지 않음', $r['raw']);
+$r = $A->api('GET', '/version');
+ok($r['status'] === 200 && $active() > $before, '직접 쓰면 시간을 새로 셈', $r['raw']);
 
 // 보안 수준 2: 30분 쓰지 않으면 401 + 다시 확인할 주소
 pdo()->exec("UPDATE au_sessions s JOIN au_accounts a ON a.id = s.account_id SET s.l2_active_at = NOW() - INTERVAL 31 MINUTE WHERE a.login_id = 'admin'");

@@ -22,6 +22,10 @@
 	const moving = $derived(!!addPerson && !!registry.memberOf(addPerson));
 	const nameOf = (m: { person_id: string | null; name: string }) => (m.person_id ? registry.person(m.person_id)?.name : m.name);
 
+	function removeHousehold() {
+		if (!h || !confirm(`세대 ${h.no}${registry.josa(h.no, '을')} 지웁니다. 되돌릴 수 없습니다. 계속할까요?`)) return;
+		if (registry.deleteHousehold(h.id)) goto(hrefTo('/households'));
+	}
 	function split() {
 		const nh = registry.split(checked);
 		checked = [];
@@ -60,7 +64,8 @@
 			</tbody>
 		</table>
 		{#if can}
-			<p><button class="ghost" disabled={!checked.length} onclick={split}>선택한 {checked.length}명 분가 (새 세대로 옮김)</button></p>
+			<p><button class="ghost" disabled={!checked.length} onclick={split}>선택한 {checked.length}명 분가 (새 세대로 옮김)</button>
+				{#if !members.length}<button class="danger" onclick={removeHousehold}>빈 세대 지우기</button>{/if}</p>
 		{/if}
 	</div>
 	{#if can}

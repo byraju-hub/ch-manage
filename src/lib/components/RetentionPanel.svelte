@@ -21,7 +21,7 @@
 	}
 	async function run() {
 		if (!st) return;
-		if (!confirm(`전출·별세·제적 후 ${st.cfg.years}년이 지난 교인 ${st.due}명의 인적사항(연락처·주소·생년월일·직업·메모·사진·수정 이력)을 지우고, ${st.cfg.logYears}년이 지난 접속·수정 기록 ${st.oldLogs}건도 지웁니다.\n되돌릴 수 없습니다(정리 직전 자료는 서버에 한 번 보관됩니다). 진행할까요?`)) return;
+		if (!confirm(`전출·별세·제적 후 ${st.cfg.years}년이 지난 교인 ${st.due}명의 인적사항(연락처·주소·생년월일·직업·메모·심방 기록·특이사항·사진·수정 이력)을 지우고, ${st.cfg.logYears}년이 지난 접속·수정 기록 ${st.oldLogs}건도 지웁니다.\n되돌릴 수 없습니다(정리 직전 자료는 서버에 한 번 보관됩니다). 진행할까요?`)) return;
 		err = msg = ''; busy = true;
 		try {
 			st = await auth.api<St>('POST', '/retention/run');
@@ -34,7 +34,7 @@
 {#if registry.isSuper}
 	<section class="card" style="margin-top:1rem">
 		<h2>개인정보 정리</h2>
-		<p class="muted" style="font-size:.85rem;margin:0 0 .7rem">전출·별세·제적(마지막 재적 상태) 후 정해진 기간이 지나면 그 교인의 <b>인적사항</b>(연락처·주소·생년월일·직업·메모·사진·수정 이력)을 지웁니다. 이름·교번·재적 이력·세례·직분 같은 <b>교회 기록은 그대로 보관</b>합니다. 접속·수정 기록도 기간이 지나면 지웁니다. 정리 직전의 자료는 서버에 한 번 보관되어, 잘못 지웠을 때 되살릴 수 있습니다.</p>
+		<p class="muted" style="font-size:.85rem;margin:0 0 .7rem">전출·별세·제적(마지막 재적 상태) 후 정해진 기간이 지나면 그 교인의 <b>인적사항</b>(연락처·주소·생년월일·직업·메모·심방 기록·특이사항·사진·수정 이력)을 지웁니다. 이름·교번·재적 이력·세례·직분 같은 <b>교회 기록은 그대로 보관</b>합니다. 접속·수정 기록도 기간이 지나면 지웁니다. 정리 직전의 자료는 서버에 가장 최근 것 하나만 보관되어, 잘못 지웠을 때 되살릴 수 있습니다.</p>
 		{#if msg}<p class="ok">{msg}</p>{/if}
 		{#if err}<p class="warn">{err}</p>{/if}
 		<label class="row" style="gap:.4rem;margin-bottom:.6rem"><input type="checkbox" style="width:auto" bind:checked={cfg.auto} />자동으로 정리 <small class="hint">(프로그램을 쓰는 중에 하루에 한 번 확인합니다)</small></label>

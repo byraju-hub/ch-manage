@@ -1,3 +1,4 @@
+import { lunarToSolar } from './lunar.ts';
 // 대시보드 캘린더: 해마다 날짜가 정해지는 교회 절기·기념일을 계산합니다.
 // (교회 창립 기념일 날짜는 가상입니다. 실제 날짜는 관리자 화면에서 정하게 됩니다.)
 
@@ -59,7 +60,7 @@ export function churchSeasons(y: number): Seasonal[] {
 }
 
 // ---- 한국 공휴일 (캘린더에 빨간색으로 기본 표시) ----
-// 양력 공휴일은 계산하고, 설날·추석·부처님오신날(음력)은 해마다 날짜표로 넣습니다.
+// 양력 공휴일은 계산하고, 설날·추석·부처님오신날(음력)은 날짜표에서, 표에 없는 해는 음력 달력으로 계산합니다.
 // 임시공휴일·선거일은 자동으로 받아 오지 않으므로 해마다 확인해야 합니다. (한국천문연구원 특일 정보로 자동화하는 것은 앞으로 할 일: PLAN.md)
 const LUNAR: Record<number, { seol: string; chuseok: string; buddha: string }> = {
 	2025: { seol: '01-29', chuseok: '10-06', buddha: '05-05' },
@@ -79,19 +80,22 @@ export function koreanHolidays(y: number): { date: string; title: string }[] {
 		{ date: `${y}-03-01`, title: '삼일절', sub: 'weekend' },
 		{ date: `${y}-05-05`, title: '어린이날', sub: 'weekend' },
 		{ date: `${y}-06-06`, title: '현충일' },
+		// 2026년부터 법정 공휴일이 된 두 날
+		...(y >= 2026 ? [{ date: `${y}-05-01`, title: '노동절', sub: 'weekend' as const }, { date: `${y}-07-17`, title: '제헌절', sub: 'weekend' as const }] : []),
 		{ date: `${y}-08-15`, title: '광복절', sub: 'weekend' },
 		{ date: `${y}-10-03`, title: '개천절', sub: 'weekend' },
 		{ date: `${y}-10-09`, title: '한글날', sub: 'weekend' },
 		{ date: `${y}-12-25`, title: '성탄절', sub: 'weekend' }
 	];
-	const lunar = LUNAR[y];
+	const md = (m: number, d: number) => lunarToSolar(y, m, d)?.slice(5) ?? '';
+	const lunar = LUNAR[y] ?? (md(1, 1) ? { seol: md(1, 1), chuseok: md(8, 15), buddha: md(4, 8) } : undefined);
 	if (lunar) {
 		const seol = `${y}-${lunar.seol}`, chu = `${y}-${lunar.chuseok}`;
 		for (const [day, name] of [[seol, '설날'], [chu, '추석']] as const)
 			for (const k of [-1, 0, 1]) list.push({ date: addDays(day, k), title: k ? `${name} 연휴` : name, sub: 'sunday' });
 		list.push({ date: `${y}-${lunar.buddha}`, title: '부처님오신날', sub: 'weekend' });
 	}
-	// 대체공휴일: 설날·추석은 일요일이나 다른 공휴일과 겹칠 때, 그 밖(삼일절·어린이날·광복절·개천절·한글날·성탄절·부처님오신날)은 주말이나 겹칠 때
+	// 대체공휴일: 설날·추석은 일요일이나 다른 공휴일과 겹칠 때, 그 밖(삼일절·노동절·어린이날·제헌절·광복절·개천절·한글날·성탄절·부처님오신날)은 주말이나 겹칠 때
 	const taken = new Set(list.map((h) => h.date));
 	const extra: { date: string; title: string }[] = [];
 	const overlap = (h: (typeof list)[number]) => list.filter((x) => x.date === h.date).length > 1;
@@ -114,7 +118,7 @@ export function koreanHolidays(y: number): { date: string; title: string }[] {
 }
 export const isHoliday = (iso: string) => koreanHolidays(+iso.slice(0, 4)).some((h) => h.date === iso);
 // 연간 계획 엑셀에서 공휴일 줄을 알아보는 낱말 (캘린더에 이미 있으므로 등록하지 않음)
-export const HOLIDAY_WORDS = ['신정', '구정', '설날', '설 연휴', '삼일절', '3·1절', '대체휴일', '대체공휴일', '어린이날', '석탄일', '석가탄신일', '부처님오신날', '현충일', '광복절', '추석', '개천절', '한글날'];
+export const HOLIDAY_WORDS = ['신정', '구정', '설날', '설 연휴', '삼일절', '3·1절', '대체휴일', '대체공휴일', '어린이날', '석탄일', '석가탄신일', '부처님오신날', '현충일', '광복절', '추석', '개천절', '한글날', '노동절', '근로자의 날', '제헌절', '임시공휴일'];
 
 // 달력에 쓰는 한 줄
 export interface CalItem {

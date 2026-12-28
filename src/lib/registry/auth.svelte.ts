@@ -43,10 +43,16 @@ class Auth {
 	users = $state<AppUser[]>([]); // 최고관리자만 받아 옴
 	opError = $state(''); // 회원 관리 중 생긴 오류 (관리자 화면에 보임)
 	private csrf = '';
+	/** 마지막으로 화면을 쓴 때. 저절로 보내는 확인이 '쓰는 중'으로 세어지지 않게 하려고 적어 둔다 */
+	lastInput = Date.now();
+	/** 로그인 화면으로 떠나기 직전에 할 일 (sync 가 저장하지 못한 내용을 이 탭에 맡겨 둔다) */
+	beforeLogin: (() => void) | null = null;
 
 	/** 서버 호출. 실패하면 ApiError. 로그인이 풀렸으면(401) 화면도 로그아웃 상태로 */
 	// opts.keep: 로그인이 풀려(401) 있어도 화면을 로그인 화면으로 바꾸지 않는다. (입력하던 내용을 지키려고, 호출한 쪽이 다시 로그인을 받는다)
-	async api<T = unknown>(method: string, path: string, body?: unknown, opts?: { keep?: boolean }): Promise<T> {
+	async api<T = unknown>(method: string, path: string, body?: unknown, opts?: { keep?: boolean; idle?: boolean }): Promise<T> {
+		// idle: 사용자가 아니라 화면이 저절로 보내는 요청. 서버가 30분 잠금 시간을 새로 세지 않는다.
+		if (opts?.idle) path += (path.includes('?') ? '&' : '?') + 'idle=1';
 		let res: Response;
 		try {
 			res = await fetch(apiBase() + path, {
@@ -97,6 +103,7 @@ class Auth {
 	/** raju-auth 로그인으로 보낸다. 로그인을 마치면 지금 보던 화면으로 돌아온다. */
 	goLogin(url = this.loginUrl) {
 		if (!url) return;
+		this.beforeLogin?.();
 		this.clear();
 		const u = new URL(url, location.href);
 		if (u.searchParams.has('return')) u.searchParams.set('return', location.pathname + location.search);
@@ -106,6 +113,8 @@ class Auth {
 	}
 
 	async init() {
+		const touch = () => { this.lastInput = Date.now(); };
+		for (const ev of ['pointerdown', 'keydown', 'wheel', 'touchmove']) window.addEventListener(ev, touch, { passive: true, capture: true });
 		try {
 			const d = await this.api<MePayload>('GET', '/auth/me');
 			this.apply(d);

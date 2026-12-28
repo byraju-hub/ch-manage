@@ -129,8 +129,10 @@
 
 	onMount(() => {
 		void loadInfo();
-		// 출석을 체크하는 동안에도 로그인이 풀리지 않게 4분마다 서버에 살아 있다고 알린다. (화면의 자동 로그아웃은 따로 있다)
-		const ping = setInterval(() => { void auth.api('GET', '/auth/me', undefined, { keep: true }).catch(() => {}); }, 4 * 60 * 1000);
+		// 출석을 체크하는 동안에도 로그인이 풀리지 않게 4분마다 서버에 살아 있다고 알린다.
+		// 자리를 비워 화면을 쓰지 않는 동안에는 알리지 않아서, 30분이 지나면 다시 로그인하게 된다.
+		let last = Date.now();
+		const ping = setInterval(() => { if (auth.lastInput < last) return; last = Date.now(); void auth.api('GET', '/auth/me', undefined, { keep: true }).catch(() => {}); }, 4 * 60 * 1000);
 		const warn = (e: BeforeUnloadEvent) => { if (dirty) e.preventDefault(); };
 		window.addEventListener('beforeunload', warn);
 		return () => { window.removeEventListener('beforeunload', warn); clearInterval(ping); };

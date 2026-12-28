@@ -55,20 +55,24 @@ function leader_members(array $g, string $leaderPersonId): array
     $ids = array_column($people, 'id');
     $in = implode(',', array_fill(0, count($ids), '?'));
 
-    // 재적 중인지: 날짜가 가장 늦은 재적 이력(날짜를 모르면 가장 오래된 것, 같으면 입력 순서)
+    // 재적 중인지: 재적 이력에서 계산 (data.php status_latest)
     $statusOn = ['등록' => true, '전입' => true, '복적' => true, '보류' => true];
-    $last = [];
+    $events = [];
     $registered = [];
-    foreach (rows('SELECT person_id, kind, event_date FROM ' . t('status_events') . " WHERE person_id IN ($in) ORDER BY COALESCE(event_date, '0000-00-00'), seq", $ids) as $e) {
-        $last[$e['person_id']] = $e['kind'];
-        if (($e['kind'] === '등록' || $e['kind'] === '전입') && !isset($registered[$e['person_id']])) $registered[$e['person_id']] = $e['event_date'];
+    foreach (rows('SELECT person_id, kind, event_date FROM ' . t('status_events') . " WHERE person_id IN ($in) ORDER BY seq", $ids) as $e) {
+        $events[$e['person_id']][] = $e;
+        if (($e['kind'] === '등록' || $e['kind'] === '전입') && (!array_key_exists($e['person_id'], $registered) || (string)$e['event_date'] < (string)$registered[$e['person_id']])) $registered[$e['person_id']] = $e['event_date'];
     }
-    // 직분: 끝나지 않았고 사임이 아닌 것 중 가장 높은 것
+    // 직분: 지금 맡은 것(data.php office_live) 중 가장 높은 것
+    $terms = [];
+    foreach (rows('SELECT person_id, office, rank_status, start_date, end_date FROM ' . t('office_terms') . " WHERE person_id IN ($in) ORDER BY seq", $ids) as $o) $terms[$o['person_id']][] = $o;
     $office = [];
-    foreach (rows('SELECT person_id, office, rank_status FROM ' . t('office_terms') . " WHERE person_id IN ($in) AND end_date IS NULL AND rank_status <> '사임'", $ids) as $o) {
-        $rank = array_search($o['office'], OFFICE_ORDER, true);
-        $rank = $rank === false ? 99 : $rank;
-        if (!isset($office[$o['person_id']]) || $rank < $office[$o['person_id']][0]) $office[$o['person_id']] = [$rank, $o];
+    foreach ($terms as $pid => $list) {
+        foreach (office_live($list) as $o) {
+            $rank = array_search($o['office'], OFFICE_ORDER, true);
+            $rank = $rank === false ? 99 : $rank;
+            if (!isset($office[$pid]) || $rank < $office[$pid][0]) $office[$pid] = [$rank, $o];
+        }
     }
     // 올해 출석률: 올해 1월 1일부터 지난 주일까지 중 기록이 있는 주일만, 올해 등록한 사람은 등록일 이후만
     $year = date('Y');
@@ -86,7 +90,7 @@ function leader_members(array $g, string $leaderPersonId): array
 
     $out = [];
     foreach ($people as $p) {
-        if (!($statusOn[$last[$p['id']] ?? ''] ?? false)) continue;
+        if (!($statusOn[status_latest($events[$p['id']] ?? [])['kind'] ?? ''] ?? false)) continue;
         $reg = $registered[$p['id']] ?? null;
         $weeks = array_filter($sundays, fn($s) => !$reg || $s >= $reg);
         $n = count($weeks);
@@ -161,6 +165,7 @@ route('POST', '/leader/save', function () {
     $pdo = db();
     $pdo->beginTransaction();
     try {
+        data_lock();
         $n = 0;
         foreach ($items as $it) {
             $pid = strtolower((string)($it['id'] ?? ''));

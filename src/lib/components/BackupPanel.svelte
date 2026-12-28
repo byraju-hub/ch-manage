@@ -1,13 +1,13 @@
 <script lang="ts">
 	// 관리자 › 프로그램 설정 › 백업: 자동 백업 설정, 지금 내려받기, 서버 보관 목록, 백업 파일로 되살리기
-	// 백업은 서버가 만든다(모든 표와 올린 그림이 파일 하나로 묶임). 비밀번호(해시)와 심방 기록까지 들어 있어 최고관리자만 쓴다.
+	// 백업은 서버가 만든다(모든 표와 올린 그림이 파일 하나로 묶임). 교인 정보와 심방 기록까지 들어 있어 최고관리자만 쓴다.
 	import { onMount } from 'svelte';
 	import { registry } from '#lib/registry/store.svelte.ts';
 	import type { BackupCfg } from '#lib/registry/site-settings.ts';
 	import { auth, ApiError } from '#lib/registry/auth.svelte.ts';
 	import { hrefTo } from '#lib/registry/paths.ts';
 
-	interface Saved { name: string; kind: 'auto' | 'manual' | 'pre'; size: number; at: string }
+	interface Saved { name: string; kind: 'auto' | 'manual' | 'pre' | 'purge'; size: number; at: string }
 	interface Status { zlib: boolean; lastAuto: string | null; lastManual: string | null; failedAt: string | null; saved: Saved[]; chunk: number }
 	interface Info { at: string; version: string; schema: number; rows: number; files: number; note: string }
 
@@ -19,7 +19,7 @@
 	let pick = $state<{ source: string; label: string; info: Info } | null>(null); // 되살리기 전 확인 중인 파일
 	let sure = $state(false);
 	const can = $derived(registry.canSetup);
-	const kindName = { auto: '자동', manual: '직접 보관', pre: '되살리기 직전' } as const;
+	const kindName = { auto: '자동', manual: '직접 보관', pre: '되살리기 직전', purge: '개인정보 정리 직전' } as const;
 
 	const fail = (e: unknown, what: string) => { msg = ''; err = e instanceof Error ? e.message : `${what}하지 못했습니다.`; };
 	const size = (n: number) => (n >= 1e6 ? (n / 1e6).toFixed(1) + 'MB' : Math.max(1, Math.round(n / 1e3)) + 'KB');
@@ -120,7 +120,7 @@
 			<button type="button" class="ghost" onclick={keepOnServer} disabled={!registry.isSuper || !st?.zlib || busy !== ''}>서버에 지금 보관</button>
 			<label class="btn ghost file-btn" class:disabled={!registry.isSuper || busy !== ''}>백업 파일로 되살리기<input type="file" accept=".cmbak,application/octet-stream" disabled={!registry.isSuper || busy !== ''} onchange={chooseFile} /></label>
 		</div>
-		<p class="muted" style="font-size:.8rem;margin:.7rem 0 0">교적 전체(교인·출석·심방·사용자·접속 기록)와 올린 그림이 파일 하나로 내려옵니다. 비밀번호 정보도 들어 있으니 안전한 곳에만 보관해 주세요. 최고관리자만 내려받고 되살릴 수 있고, 접속 기록에 남습니다.</p>
+		<p class="muted" style="font-size:.8rem;margin:.7rem 0 0">교적 전체(교인·출석·심방·사용자·접속 기록)와 올린 그림이 파일 하나로 내려옵니다. 교인 정보가 모두 들어 있으니 (비밀번호는 들어 있지 않습니다) 안전한 곳에만 보관해 주세요. 최고관리자만 내려받고 되살릴 수 있고, 접속 기록에 남습니다.</p>
 	</section>
 </div>
 

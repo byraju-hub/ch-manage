@@ -1,7 +1,7 @@
 {
 	"name": "ch-manage",
 	"private": true,
-	"version": "0.2.2",
+	"version": "0.2.3",
 	"description": "교회 교적 관리 시스템 (SvelteKit 정적 화면 + PHP + MariaDB)",
 	"license": "AGPL-3.0-only",
 	"author": "byraju",
@@ -12,6 +12,7 @@
 		"preview": "vite preview",
 		"prepare": "svelte-kit sync || echo ''",
 		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
+		"test": "node tests/rules-test.mjs && node --experimental-strip-types tests/member-import-test.mjs && node tests/society-test.mjs && node tests/visit-order-test.mjs && node tests/dm-attendance-test.mjs",
 		"check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch"
 	},
 	"devDependencies": {

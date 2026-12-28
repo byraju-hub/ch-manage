@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { birthdaysIn } from '#lib/registry/lunar.ts';
 	import { isoDate } from '#lib/registry/calendar.ts';
 	import { hrefTo } from '#lib/registry/paths.ts';
 	import { page } from '$app/state';
@@ -108,10 +109,11 @@
 			.sort((a, b) => (a.s.community + a.s.smallGroup).localeCompare(b.s.community + b.s.smallGroup, 'ko') || a.p.name.localeCompare(b.p.name, 'ko'))
 	);
 	const birthdays = $derived(
-		members.filter((x) => x.p.birth_date && +x.p.birth_date.slice(5, 7) === month).sort((a, b) => a.p.birth_date!.slice(8).localeCompare(b.p.birth_date!.slice(8)))
+		members.flatMap((x) => (x.p.birth_date ? birthdaysIn(x.p.birth_date, x.p.birth_lunar, now.getFullYear()).filter((b) => +b.date.slice(5, 7) === month).map((b) => ({ ...x, b })) : []))
+			.sort((a, b) => a.b.date.localeCompare(b.b.date) || a.p.name.localeCompare(b.p.name, 'ko'))
 	);
 	const officers = $derived(
-		registry.d.officeTerms.filter((t) => !t.end_date && t.rank_status !== '사임' && registry.person(t.person_id) && registry.summary(registry.person(t.person_id)!).memberCert)
+		registry.liveTerms.filter((t) => registry.person(t.person_id) && registry.summary(registry.person(t.person_id)!).memberCert)
 			.map((t) => ({ t, p: registry.person(t.person_id)! }))
 			.sort((a, b) => ['목사', '전도사', '사모', '장로', '시무집사', '권사', '서리집사'].indexOf(a.t.office) - ['목사', '전도사', '사모', '장로', '시무집사', '권사', '서리집사'].indexOf(b.t.office) || a.p.name.localeCompare(b.p.name, 'ko'))
 	);
@@ -394,7 +396,7 @@
 					<table class="dt list rcpt-m">
 						<thead><tr><th>유형</th><th>코드</th><th>기부 기간</th><th>내용</th><th>금액 (원)</th></tr></thead>
 						<tbody>
-							{#each donLines as r}<tr><td>지정기부금</td><td>41</td><td>{ymd(r.from)} ~ {ymd(r.to)}</td><td>{r.kind}</td><td class="amt">{r.n.toLocaleString()}</td></tr>{/each}
+							{#each donLines as r}<tr><td>일반기부금</td><td>41</td><td>{ymd(r.from)} ~ {ymd(r.to)}</td><td>{r.kind}</td><td class="amt">{r.n.toLocaleString()}</td></tr>{/each}
 							<tr class="sum"><th colspan="4">합 계</th><td class="amt"><b>{donTotal.toLocaleString()}</b></td></tr>
 						</tbody>
 					</table>
@@ -416,10 +418,10 @@
 			{:else if doc === '생일 명단'}
 				<div class="doc-head"><span>{CHURCH}</span><h2>{month}월 생일 명단</h2><span>{birthdays.length}명</span></div>
 				<table class="dt list zebra"><thead><tr><th>날짜</th><th>이름</th><th>직분</th><th>양/음</th><th>나이</th><th>{registry.t1} · {registry.t2}</th><th>휴대폰</th></tr></thead><tbody>
-					{#each birthdays as { p: x, s: xs } (x.id)}<tr><td class="c">{md(x.birth_date)}</td><td><b>{x.name}</b></td><td>{xs.title}</td><td class="c">{x.birth_lunar ? '음력' : '양력'}</td><td class="c">{(ageOf(x.birth_date) ?? 0) + (+x.birth_date!.slice(5, 7) > now.getMonth() + 1 ? 1 : 0)}</td><td>{xs.smallGroup ? `${registry.short(xs.community)} · ${xs.smallGroup}` : ''}</td><td>{v(x.phone)}</td></tr>
+					{#each birthdays as { p: x, s: xs, b } (x.id + b.date)}<tr><td class="c">{md(b.date)}</td><td><b>{x.name}</b></td><td>{xs.title}</td><td class="c">{x.birth_lunar ? `음력 ${md(x.birth_date)}` : '양력'}</td><td class="c">{b.age}</td><td>{xs.smallGroup ? `${registry.short(xs.community)} · ${xs.smallGroup}` : ''}</td><td>{v(x.phone)}</td></tr>
 					{:else}<tr><td colspan="7" class="c">이 달 생일자가 없습니다.</td></tr>{/each}
 				</tbody></table>
-				<p class="foot-note">음력 생일은 같은 월·일로 표시하므로, 그해 양력 날짜와 다를 수 있습니다.</p>
+				<p class="foot-note">날짜는 {now.getFullYear()}년 양력 날짜입니다. 음력 생일은 올해의 양력으로 바꾸어 실었고, 나이는 그날 되는 만 나이입니다.</p>
 
 			{:else if doc === '교회 조직표'}
 				<div class="doc-head"><span>{CHURCH}</span><h2>{now.getFullYear()}년도 교회 조직표</h2><span>{todayKo}</span></div>

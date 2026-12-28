@@ -54,7 +54,6 @@
 {#if noHousehold.length}
 	<div class="card">
 		<h2>아직 세대가 없는 교인 ({noHousehold.length}명)</h2>
-		<p class="muted">담당자 입력으로 채우는 중이라 세대가 없는 사람이 많을 수 있습니다.</p>
 		{#each noHousehold as p}<a href={hrefTo(`/${p.id}`)} style="margin-right:.8rem">{p.name}</a>{/each}
 	</div>
 {/if}

@@ -6,7 +6,7 @@
 	import { recentSundays } from '#lib/registry/weeks.ts';
 	// 교적 카드: 기본 정보 · 세대 · 신급/직분 · 재적 이력 · 소속 · 교육 · 심방 · 메모/동의 · 변경 이력
 	import { page } from '$app/state';
-	import { registry } from '#lib/registry/store.svelte.ts';
+	import { registry, type HistTable } from '#lib/registry/store.svelte.ts';
 	import PersonFields from '#lib/components/PersonFields.svelte';
 	import NameChips, { type Chip } from '#lib/components/NameChips.svelte';
 	import VisitAnalyzer, { type Analysis } from '#lib/components/VisitAnalyzer.svelte';
@@ -14,7 +14,7 @@
 	import { ageOf, ageText, officeWithKind } from '#lib/registry/derive.ts';
 	import {
 		STATUS_KINDS, FAITH_KINDS, POSITIONS, ORDAINED, parseRank, rankChoices, rankLabel, CONSENT_KINDS, POLICY_VERSION, FULL_TIME_CLERGY,
-		type StatusKind, type FaithKind, type ConsentKind, type VisitMethod, type Visit
+		type StatusKind, type FaithKind, type ConsentKind, type OfficeTerm, type VisitMethod, type Visit
 	} from '#lib/registry/types.ts';
 
 	const p = $derived(registry.person(page.params.id!));
@@ -72,13 +72,91 @@
 		editing = false;
 	}
 
+	// 이력 고치기: '수정'을 누르면 아래 입력칸에 채워지고, 저장하면 그 줄이 바뀜
+	// 한 탭에 칸이 둘 있을 수 있어(신급·직분, 메모·동의) 어느 이력을 고치는 중인지도 함께 기억함
+	let edit = $state<{ t: HistTable | ''; id: string }>({ t: '', id: '' });
+	const editingId = (t: HistTable) => (edit.t === t ? edit.id : '');
+	const blank: Record<HistTable, () => void> = {
+		statusEvents: () => { st = { kind: '등록', date: '', reason: '', church: '' }; },
+		faithEvents: () => { fa = { kind: '세례', date: '', church: '', officiant: '' }; },
+		officeTerms: () => { of = { pos: '서리집사', rank: '서리', start: '', end: '', church: '' }; },
+		affiliations: () => { af = { org: '', role: '', start: '', end: '' }; },
+		educationRecords: () => { ed = { course: registry.newcomerCourseId(), start: today, end: '', instructor: '', note: '', done: false }; },
+		consents: () => { cs = { kind: '교적 등록', method: '서면', guardian: '', date: today }; },
+		notes: () => { noteBody = ''; }
+	};
+	// 고치던 칸과 t 칸만 비움 (옆 칸에 쓰던 글은 그대로)
+	const resetForm = (t: HistTable) => { if (edit.t) blank[edit.t](); blank[t](); edit = { t: '', id: '' }; };
+	const resetForms = () => { edit = { t: '', id: '' }; for (const f of Object.values(blank)) f(); };
+	$effect(() => { void page.params.id; void tab; untrack(resetForms); });
+	function removeRec(t: HistTable, id: string, label: string) {
+		if (!confirm(`${p!.name} 님의 '${label}' 기록을 지웁니다.\n잘못 넣은 기록일 때만 지워 주세요. 지운 내용은 변경 이력에 남습니다. 계속할까요?`)) return;
+		if (edit.id === id) resetForm(t);
+		registry.removeRecord(t, id);
+	}
+	function saveStatus(e: SubmitEvent) {
+		e.preventDefault();
+		const x = { kind: st.kind, event_date: nn(st.date), reason: nn(st.reason), church: nn(st.church) };
+		if (editingId('statusEvents')) registry.updateRecord('statusEvents', edit.id, x); else registry.addStatus({ person_id: p!.id, ...x });
+		resetForm('statusEvents');
+	}
+	function saveFaith(e: SubmitEvent) {
+		e.preventDefault();
+		const x = { kind: fa.kind, event_date: nn(fa.date), church: nn(fa.church), officiant: nn(fa.officiant) };
+		if (editingId('faithEvents')) registry.updateRecord('faithEvents', edit.id, x); else registry.addFaith({ person_id: p!.id, ...x, note: null });
+		resetForm('faithEvents');
+	}
+	function saveOffice(e: SubmitEvent) {
+		e.preventDefault();
+		const { rank_status, clergy: title } = parseRank(of.rank);
+		const x = { office: ofPos.office!, rank_status, start_date: nn(of.start), end_date: nn(of.end), church: ORDAINED.includes(ofPos.office!) ? nn(of.church) : null };
+		if (editingId('officeTerms')) registry.updateRecord('officeTerms', edit.id, x); else registry.addOffice({ person_id: p!.id, ...x, note: null });
+		if (title && !x.end_date) registry.updatePerson(p!.id, { clergy_title: title });
+		resetForm('officeTerms');
+	}
+	function editOffice(t: OfficeTerm) {
+		resetForm('officeTerms');
+		const pos = POSITIONS.find((x) => x.office === t.office);
+		if (!pos) return;
+		edit = { t: 'officeTerms', id: t.id };
+		const opts = rankChoices(t.office);
+		const rank = opts.find((o) => p!.clergy_title && o === p!.clergy_title && !t.end_date) ?? opts.find((o) => parseRank(o).rank_status === t.rank_status) ?? opts[0];
+		of = { pos: pos.label, rank, start: t.start_date ?? '', end: t.end_date ?? '', church: t.church ?? '' };
+	}
+	function saveAff(e: SubmitEvent) {
+		e.preventDefault();
+		const x = { org: af.org, role: nn(af.role), start_date: nn(af.start), end_date: nn(af.end) };
+		if (editingId('affiliations')) registry.updateRecord('affiliations', edit.id, x); else registry.addAffiliation({ person_id: p!.id, ...x });
+		resetForm('affiliations');
+	}
+	function saveEdu(e: SubmitEvent) {
+		e.preventDefault();
+		const course = ed.course || registry.newcomerCourseId(true);
+		if (editingId('educationRecords')) registry.updateRecord('educationRecords', edit.id, { course_id: course, start_date: nn(ed.start), end_date: ed.done ? nn(ed.end) : null, completed: ed.done, instructor: nn(ed.instructor), note: nn(ed.note) });
+		else registry.addEducation({ person_id: p!.id, course_id: course, start_date: nn(ed.start), end_date: null, completed: false, instructor: nn(ed.instructor), note: nn(ed.note) });
+		resetForm('educationRecords');
+	}
+	function saveNote(e: SubmitEvent) {
+		e.preventDefault();
+		const body = noteBody.trim();
+		if (!body) return;
+		if (editingId('notes')) registry.updateRecord('notes', edit.id, { body }); else registry.addNote(p!.id, body);
+		resetForm('notes');
+	}
+	function saveConsent(e: SubmitEvent) {
+		e.preventDefault();
+		const x = { kind: cs.kind, method: cs.method, guardian_name: nn(cs.guardian), consent_date: nn(cs.date) };
+		if (editingId('consents')) registry.updateRecord('consents', edit.id, x); else registry.addConsent({ person_id: p!.id, ...x, policy_version: POLICY_VERSION, revoked_on: null });
+		resetForm('consents');
+	}
+
 	// 이력 입력 폼 상태
 	let st = $state<{ kind: StatusKind; date: string; reason: string; church: string }>({ kind: '등록', date: '', reason: '', church: '' });
 	let fa = $state<{ kind: FaithKind; date: string; church: string; officiant: string }>({ kind: '세례', date: '', church: '', officiant: '' });
 	let of = $state<{ pos: string; rank: string; start: string; end: string; church: string }>({ pos: '서리집사', rank: '서리', start: '', end: '', church: '' });
 	const ofPos = $derived(POSITIONS.find((x) => x.label === of.pos)!);
 	let noteBody = $state('');
-	let cs = $state<{ kind: ConsentKind; method: '서면' | '앱' | '구두'; guardian: string }>({ kind: '교적 등록', method: '서면', guardian: '' });
+	let cs = $state<{ kind: ConsentKind; method: '서면' | '앱' | '구두'; guardian: string; date: string }>({ kind: '교적 등록', method: '서면', guardian: '', date: todayIso() });
 	const blankVisit = () => ({ date: today, kind: '일반', method: '대면' as VisitMethod, pastor: '', scripture: '', hymn: '', content: '', follow: '' });
 	let vs = $state(blankVisit());
 	let vsCompanions = $state<Chip[]>([]);
@@ -126,9 +204,9 @@
 		if (r.follow_up) vs.follow = r.follow_up;
 		if (r.companions?.length) vsCompanions = r.companions.map((n) => { const m = registry.d.people.filter((x) => x.name === n); return { id: m.length === 1 ? m[0].id : null, name: n }; });
 	}
-	let af = $state({ org: '', role: '', start: '' });
+	let af = $state({ org: '', role: '', start: '', end: '' });
 	let grp = $state({ community: '', small_group: '' });
-	let ed = $state({ course: 'ec1', start: today, instructor: '' });
+	let ed = $state({ course: '', start: todayIso(), end: '', instructor: '', note: '', done: false });
 	let showMemo = $state(false);
 
 	const myNotes = $derived(p ? registry.d.notes.filter((n) => n.person_id === p.id) : []);
@@ -142,6 +220,7 @@
 	const family = $derived(hh ? registry.membersOfHousehold(hh.id) : []);
 	const clergy = $derived(registry.d.people.filter((x) => x.clergy_title && FULL_TIME_CLERGY.includes(x.clergy_title)));
 	const depts = $derived(registry.d.orgUnits.filter((o) => o.parent_id));
+	$effect(() => { if (!registry.d.educationCourses.some((c) => c.id === ed.course)) ed.course = registry.newcomerCourseId(); });
 	const courseName = (id: string) => registry.d.educationCourses.find((c) => c.id === id)?.name ?? '';
 	const bigHead = $derived(p?.big_family_head_id ? registry.person(p.big_family_head_id) : undefined);
 	const statusOpts = $derived(rankChoices(ofPos.office!));
@@ -152,6 +231,13 @@
 		registry.log('이전 프로그램 메모 열람', p!.name);
 	}
 </script>
+
+{#snippet acts(t: HistTable, id: string, label: string, edit: () => void)}
+	{#if can}<td class="acts"><button type="button" class="ghost xs" onclick={edit} aria-label="{label} 수정">수정</button> <button type="button" class="ghost xs" onclick={() => removeRec(t, id, label)} aria-label="{label} 삭제">삭제</button></td>{/if}
+{/snippet}
+{#snippet submit(add: string, t: HistTable)}
+	<button type="submit">{editingId(t) ? '수정 저장' : add}</button>{#if editingId(t)} <button type="button" class="ghost" onclick={() => resetForm(t)}>취소</button>{/if}
+{/snippet}
 
 {#if p && s}
 	<div class="row" style="justify-content:space-between">
@@ -231,7 +317,7 @@
 				</tbody></table>
 				<p><a href={hrefTo(`/households/${hh.id}`)}>세대 화면에서 세대원 추가·이동·분가 →</a></p>
 			{:else}
-				<p class="muted">아직 세대가 없습니다. 담당자 입력으로 채우는 중입니다.</p>
+				<p class="muted">아직 세대가 없습니다.</p>
 			{/if}
 			<h2 style="margin-top:1.2rem">대가족</h2>
 			<p class="muted" style="margin-top:0">같은 집에 살지 않는 가족(부모·자녀 세대)을 이어 두는 칸입니다. 세대는 한 곳에만 속하고, 대가족은 따로 표시합니다.</p>
@@ -245,34 +331,34 @@
 	{:else if tab === '신급·직분'}
 		<div class="card">
 			<h2>신급 이력 <span class="tag now">지금: {s.faith}</span></h2>
-			<table class="sm"><thead><tr><th>구분</th><th>날짜</th><th>받은 교회</th><th>집례자</th></tr></thead><tbody>
-				{#each byDate(registry.faithOf(p.id)) as e}<tr><td>{e.kind}</td><td>{e.event_date ?? '미상'}</td><td>{e.church ?? '본 교회'}</td><td>{v(e.officiant)}</td></tr>
-				{:else}<tr><td colspan="4" class="muted">기록 없음{p.faith_checked_on ? ` (신급 확인일 ${p.faith_checked_on} → 원입교인)` : ' → 미확인'}</td></tr>{/each}
+			<table class="sm"><thead><tr><th>구분</th><th>날짜</th><th>받은 교회</th><th>집례자</th>{#if can}<th></th>{/if}</tr></thead><tbody>
+				{#each byDate(registry.faithOf(p.id)) as e}<tr><td>{e.kind}</td><td>{e.event_date ?? '미상'}</td><td>{e.church ?? '본 교회'}</td><td>{v(e.officiant)}</td>{@render acts('faithEvents', e.id, `${e.kind} ${e.event_date ?? ''}`.trim(), () => { resetForm('faithEvents'); edit = { t: 'faithEvents', id: e.id }; fa = { kind: e.kind, date: e.event_date ?? '', church: e.church ?? '', officiant: e.officiant ?? '' }; })}</tr>
+				{:else}<tr><td colspan="5" class="muted">기록 없음{p.faith_checked_on ? ` (신급 확인일 ${p.faith_checked_on} → 원입교인)` : ' → 미확인'}</td></tr>{/each}
 			</tbody></table>
 			{#if can}
-				<form class="form" style="margin-top:.7rem" onsubmit={(e) => { e.preventDefault(); registry.addFaith({ person_id: p.id, kind: fa.kind, event_date: nn(fa.date), church: nn(fa.church), officiant: nn(fa.officiant), note: null }); fa.date = ''; }}>
+				<form class="form" style="margin-top:.7rem" onsubmit={saveFaith}>
 					<label>구분<select bind:value={fa.kind}>{#each FAITH_KINDS as k}<option>{k}</option>{/each}</select></label>
 					<label>날짜<input type="date" bind:value={fa.date} /></label>
 					<label>받은 교회<input bind:value={fa.church} placeholder="비우면 본 교회" /></label>
 					<label>집례자<input bind:value={fa.officiant} /></label>
-					<div class="wide"><button type="submit">신급 기록 추가</button></div>
+					<div class="wide">{@render submit('신급 기록 추가', 'faithEvents')}</div>
 				</form>
 			{/if}
 		</div>
 		<div class="card">
 			<h2>직분 이력 {#if s.office}<span class="tag now">지금 직분: {s.title}</span>{/if}</h2>
-			<table class="sm"><thead><tr><th>직분</th><th>구분</th><th>임직(시작)</th><th>끝</th><th>임직교회</th><th>비고</th></tr></thead><tbody>
-				{#each byDate(registry.officesOf(p.id)) as t}<tr><td>{t.office}</td><td>{t.rank_status}</td><td>{t.start_date ?? '미상'}</td><td>{t.end_date ?? '(지금)'}</td><td>{t.church ?? '본 교회'}</td><td>{v(t.note)}</td></tr>
-				{:else}<tr><td colspan="6" class="muted">직분 이력 없음 (성도)</td></tr>{/each}
+			<table class="sm"><thead><tr><th>직분</th><th>구분</th><th>임직(시작)</th><th>끝</th><th>임직교회</th><th>비고</th>{#if can}<th></th>{/if}</tr></thead><tbody>
+				{#each byDate(registry.officesOf(p.id)) as t}<tr><td>{t.office}</td><td>{t.rank_status}</td><td>{t.start_date ?? '미상'}</td><td>{t.end_date ?? '(지금)'}</td><td>{t.church ?? '본 교회'}</td><td>{v(t.note)}</td>{@render acts('officeTerms', t.id, `${t.office} ${t.rank_status}`, () => editOffice(t))}</tr>
+				{:else}<tr><td colspan="7" class="muted">직분 이력 없음 (성도)</td></tr>{/each}
 			</tbody></table>
 			{#if can}
-				<form class="form" style="margin-top:.7rem" onsubmit={(e) => { e.preventDefault(); registry.addOffice({ person_id: p.id, office: ofPos.office!, rank_status: parseRank(of.rank).rank_status, start_date: nn(of.start), end_date: nn(of.end), church: ORDAINED.includes(ofPos.office!) ? nn(of.church) : null, note: null }); if (parseRank(of.rank).clergy) registry.updatePerson(p.id, { clergy_title: parseRank(of.rank).clergy }); of.start = ''; of.end = ''; of.church = ''; }}>
+				<form class="form" style="margin-top:.7rem" onsubmit={saveOffice}>
 					<label>직분<select bind:value={of.pos}>{#each POSITIONS.filter((x) => x.office) as o}<option>{o.label}</option>{/each}</select></label>
 					<label>구분<select bind:value={of.rank}>{#each statusOpts as o}<option value={o}>{rankLabel(ofPos.office!, o)}</option>{/each}</select></label>
 					<label>{ORDAINED.includes(ofPos.office!) ? '임직일' : '시작일'}<input type="date" bind:value={of.start} /></label>
 					<label>종료일<input type="date" bind:value={of.end} /></label>
 					{#if ORDAINED.includes(ofPos.office!)}<label>임직교회<input bind:value={of.church} placeholder="비우면 본 교회 (타교 임직이면 교회 이름)" /></label>{/if}
-					<div class="wide"><button type="submit">직분 기록 추가</button> <span class="muted">표시 미리보기: {officeWithKind({ office: ofPos.office!, ...parseRank(of.rank) }, parseRank(of.rank).clergy)}</span></div>
+					<div class="wide">{@render submit('직분 기록 추가', 'officeTerms')} <span class="muted">표시 미리보기: {officeWithKind({ office: ofPos.office!, ...parseRank(of.rank) }, parseRank(of.rank).clergy)}</span></div>
 				</form>
 			{/if}
 		</div>
@@ -280,18 +366,18 @@
 	{:else if tab === '재적 이력'}
 		<div class="card">
 			<h2>재적 이력 <span class="tag now">지금: {s.status}</span></h2>
-			<table class="sm"><thead><tr><th>기록</th><th>날짜</th><th>사유</th><th>교회(전입·전출)</th></tr></thead><tbody>
-				{#each byDate(registry.statusOf(p.id)) as e}<tr><td>{e.kind}</td><td>{e.event_date ?? '미상'}</td><td>{v(e.reason)}</td><td>{v(e.church)}</td></tr>
-				{:else}<tr><td colspan="4" class="muted">기록 없음 (미등록·타교인)</td></tr>{/each}
+			<table class="sm"><thead><tr><th>기록</th><th>날짜</th><th>사유</th><th>교회(전입·전출)</th>{#if can}<th></th>{/if}</tr></thead><tbody>
+				{#each byDate(registry.statusOf(p.id)) as e}<tr><td>{e.kind}</td><td>{e.event_date ?? '미상'}</td><td>{v(e.reason)}</td><td>{v(e.church)}</td>{@render acts('statusEvents', e.id, `${e.kind} ${e.event_date ?? ''}`.trim(), () => { resetForm('statusEvents'); edit = { t: 'statusEvents', id: e.id }; st = { kind: e.kind, date: e.event_date ?? '', reason: e.reason ?? '', church: e.church ?? '' }; })}</tr>
+				{:else}<tr><td colspan="5" class="muted">기록 없음 (미등록·타교인)</td></tr>{/each}
 			</tbody></table>
 			<p class="muted">등록·전입·복적 → 재적(인증 켜짐) · 보류 → 보류(켜짐) · 보관·전출·별세·제적 → 꺼짐. 날짜를 모르면 비워 둡니다. 전출·별세·제적 5년 뒤 인적사항은 자동으로 지워집니다. (보관은 지우지 않음)</p>
 			{#if can}
-				<form class="form" onsubmit={(e) => { e.preventDefault(); registry.addStatus({ person_id: p.id, kind: st.kind, event_date: nn(st.date), reason: nn(st.reason), church: nn(st.church) }); st.date = ''; st.reason = ''; }}>
+				<form class="form" onsubmit={saveStatus}>
 					<label>기록<select bind:value={st.kind}>{#each STATUS_KINDS as k}<option>{k}</option>{/each}</select></label>
 					<label>날짜<input type="date" bind:value={st.date} /></label>
 					<label>사유<input bind:value={st.reason} /></label>
 					<label>교회<input bind:value={st.church} /></label>
-					<div class="wide"><button type="submit">재적 기록 추가</button></div>
+					<div class="wide">{@render submit('재적 기록 추가', 'statusEvents')}</div>
 				</form>
 			{/if}
 		</div>
@@ -321,17 +407,19 @@
 		</div>
 		<div class="card">
 			<h2>교회봉사 <span class="tag">교회 조직표의 부서 · 여러 곳 가능</span></h2>
-			<table class="sm"><thead><tr><th>부서</th><th>역할</th><th>시작</th><th>끝</th><th></th></tr></thead><tbody>
+			<table class="sm"><thead><tr><th>부서</th><th>역할</th><th>시작</th><th>끝</th><th></th>{#if can}<th></th>{/if}</tr></thead><tbody>
 				{#each affs as a}<tr><td>{a.org}</td><td>{v(a.role)}</td><td>{a.start_date ?? '미상'}</td><td>{a.end_date ?? '(지금)'}</td>
-					<td>{#if can && !a.end_date}<button class="ghost sm" onclick={() => registry.endAffiliation(a.id)}>봉사 마침</button>{/if}</td></tr>
-				{:else}<tr><td colspan="5" class="muted">봉사 소속 없음</td></tr>{/each}
+					<td>{#if can && !a.end_date}<button class="ghost sm" onclick={() => registry.endAffiliation(a.id)}>봉사 마침</button>{/if}</td>
+					{@render acts('affiliations', a.id, a.org, () => { resetForm('affiliations'); edit = { t: 'affiliations', id: a.id }; af = { org: a.org, role: a.role ?? '', start: a.start_date ?? '', end: a.end_date ?? '' }; })}</tr>
+				{:else}<tr><td colspan="6" class="muted">봉사 소속 없음</td></tr>{/each}
 			</tbody></table>
 			{#if can}
-				<form class="form" style="margin-top:.7rem" onsubmit={(e) => { e.preventDefault(); registry.addAffiliation({ person_id: p.id, org: af.org, role: nn(af.role), start_date: nn(af.start), end_date: null }); af.org = ''; af.role = ''; }}>
-					<label>부서<select bind:value={af.org} required><option value="">선택</option>{#each depts as d}<option>{d.name}</option>{/each}</select></label>
+				<form class="form" style="margin-top:.7rem" onsubmit={saveAff}>
+					<label>부서<select bind:value={af.org} required><option value="">선택</option>{#if af.org && !depts.some((d) => d.name === af.org)}<option>{af.org}</option>{/if}{#each depts as d}<option>{d.name}</option>{/each}</select></label>
 					<label>역할<input bind:value={af.role} /></label>
 					<label>시작일<input type="date" bind:value={af.start} /></label>
-					<div class="wide"><button type="submit">봉사 추가</button></div>
+					{#if editingId('affiliations')}<label>끝난 날<input type="date" bind:value={af.end} /></label>{/if}
+					<div class="wide">{@render submit('봉사 추가', 'affiliations')}</div>
 				</form>
 			{/if}
 		</div>
@@ -339,21 +427,23 @@
 	{:else if tab === '교육'}
 		<div class="card">
 			<h2>교육 · 수료 <span class="tag">새가족 교육</span></h2>
-			<table class="sm"><thead><tr><th>과정</th><th>시작</th><th>수료일</th><th>강사</th><th>상태</th><th></th></tr></thead><tbody>
+			<table class="sm"><thead><tr><th>과정</th><th>시작</th><th>수료일</th><th>강사</th><th>상태</th><th></th>{#if can}<th></th>{/if}</tr></thead><tbody>
 				{#each edus as r (r.id)}<tr><td>{courseName(r.course_id)}</td><td>{r.start_date ?? '미상'}</td><td>{r.end_date ?? '-'}</td><td>{v(r.instructor)}</td>
 					<td><span class="badge" class:inactive={!r.completed}>{r.completed ? '수료' : '진행 중'}</span>{r.note ? ` · ${r.note}` : ''}</td>
-					<td>{#if can && !r.completed}<button class="ghost sm" onclick={() => registry.completeEducation(r.id, today)}>오늘 수료 처리</button>{/if}</td></tr>
-				{:else}<tr><td colspan="6" class="muted">교육 기록 없음</td></tr>{/each}
+					<td>{#if can && !r.completed}<button class="ghost sm" onclick={() => registry.completeEducation(r.id, today)}>오늘 수료 처리</button>{/if}</td>
+					{@render acts('educationRecords', r.id, courseName(r.course_id) || '교육', () => { resetForm('educationRecords'); edit = { t: 'educationRecords', id: r.id }; ed = { course: r.course_id, start: r.start_date ?? '', end: r.end_date ?? '', instructor: r.instructor ?? '', note: r.note ?? '', done: r.completed }; })}</tr>
+				{:else}<tr><td colspan="7" class="muted">교육 기록 없음</td></tr>{/each}
 			</tbody></table>
 			{#if can}
-				<form class="form" style="margin-top:.7rem" onsubmit={(e) => { e.preventDefault(); registry.addEducation({ person_id: p.id, course_id: ed.course, start_date: nn(ed.start), end_date: null, completed: false, instructor: nn(ed.instructor), note: null }); ed.instructor = ''; }}>
+				<form class="form" style="margin-top:.7rem" onsubmit={saveEdu}>
 					<label>과정<select bind:value={ed.course}>{#each registry.d.educationCourses as c}<option value={c.id}>{c.name}</option>{/each}</select></label>
 					<label>시작일<input type="date" bind:value={ed.start} /></label>
 					<label>강사<input bind:value={ed.instructor} /></label>
-					<div class="wide"><button type="submit">교육 시작 기록</button></div>
+					<label>메모<input bind:value={ed.note} /></label>
+					{#if editingId('educationRecords')}<label class="row" style="gap:.4rem"><input type="checkbox" style="width:auto" bind:checked={ed.done} />수료함</label>{#if ed.done}<label>수료일<input type="date" bind:value={ed.end} /></label>{/if}{/if}
+					<div class="wide">{@render submit('교육 시작 기록', 'educationRecords')}</div>
 				</form>
 			{/if}
-			<p class="muted">지금은 새가족 교육만 운영하며, 수료 여부를 남기는 칸이 필요합니다. 과정은 나중에 늘릴 수 있게 만들었습니다.</p>
 		</div>
 
 	{:else if tab === '심방' && registry.perms.visit}
@@ -397,10 +487,10 @@
 	{:else if tab === '메모·동의'}
 		<div class="card">
 			<h2>담당자 메모 <span class="tag">교적 권한자 모두 열람</span></h2>
-			{#each myNotes as n}<div style="margin-bottom:.5rem">{n.body}<br /><span class="muted">{n.author} · {n.created_at}</span></div>{:else}<p class="muted">메모 없음</p>{/each}
+			{#each myNotes as n}<div style="margin-bottom:.5rem">{n.body}<br /><span class="muted">{n.author} · {n.created_at}</span>{#if can} <button type="button" class="ghost xs" onclick={() => { resetForm('notes'); edit = { t: 'notes', id: n.id }; noteBody = n.body; }}>수정</button> <button type="button" class="ghost xs" onclick={() => removeRec('notes', n.id, n.body.slice(0, 20))}>삭제</button>{/if}</div>{:else}<p class="muted">메모 없음</p>{/each}
 			{#if can}
-				<form class="row" onsubmit={(e) => { e.preventDefault(); if (noteBody.trim()) { registry.addNote(p.id, noteBody.trim()); noteBody = ''; } }}>
-					<input style="flex:1" bind:value={noteBody} placeholder="메모 입력" /><button type="submit">추가</button>
+				<form class="row" onsubmit={saveNote}>
+					<input style="flex:1" bind:value={noteBody} placeholder="메모 입력" />{@render submit('추가', 'notes')}
 				</form>
 			{/if}
 		</div>
@@ -418,17 +508,19 @@
 		{/if}
 		<div class="card">
 			<h2>동의 기록</h2>
-			<table class="sm"><thead><tr><th>종류</th><th>처리방침 판</th><th>동의일</th><th>방법</th><th>보호자</th><th>철회일</th><th></th></tr></thead><tbody>
+			<table class="sm"><thead><tr><th>종류</th><th>처리방침 판</th><th>동의일</th><th>방법</th><th>보호자</th><th>철회일</th><th></th>{#if can}<th></th>{/if}</tr></thead><tbody>
 				{#each consents as c}<tr><td>{c.kind}</td><td>{c.policy_version}</td><td>{c.consent_date ?? '-'}</td><td>{c.method}</td><td>{v(c.guardian_name)}</td><td>{v(c.revoked_on)}</td>
-					<td>{#if can && !c.revoked_on}<button class="ghost" onclick={() => registry.revokeConsent(c.id)}>철회</button>{/if}</td></tr>
-				{:else}<tr><td colspan="7" class="muted">동의 기록 없음</td></tr>{/each}
+					<td>{#if can && !c.revoked_on}<button class="ghost" onclick={() => registry.revokeConsent(c.id)}>철회</button>{/if}</td>
+					{@render acts('consents', c.id, `${c.kind} 동의`, () => { resetForm('consents'); edit = { t: 'consents', id: c.id }; cs = { kind: c.kind, method: c.method, guardian: c.guardian_name ?? '', date: c.consent_date ?? '' }; })}</tr>
+				{:else}<tr><td colspan="8" class="muted">동의 기록 없음</td></tr>{/each}
 			</tbody></table>
 			{#if can}
-				<form class="form" style="margin-top:.7rem" onsubmit={(e) => { e.preventDefault(); registry.addConsent({ person_id: p.id, kind: cs.kind, policy_version: POLICY_VERSION, consent_date: today, method: cs.method, guardian_name: nn(cs.guardian), revoked_on: null }); cs.guardian = ''; }}>
+				<form class="form" style="margin-top:.7rem" onsubmit={saveConsent}>
 					<label>종류<select bind:value={cs.kind}>{#each CONSENT_KINDS as k}<option>{k}</option>{/each}</select></label>
 					<label>방법<select bind:value={cs.method}>{#each ['서면', '앱', '구두'] as k}<option>{k}</option>{/each}</select></label>
+					<label>동의한 날<input type="date" bind:value={cs.date} /></label>
 					<label>보호자 이름(14세 미만)<input bind:value={cs.guardian} /></label>
-					<div class="wide"><button type="submit">동의 기록 추가</button></div>
+					<div class="wide">{@render submit('동의 기록 추가', 'consents')}</div>
 				</form>
 			{/if}
 		</div>
@@ -436,7 +528,7 @@
 	{:else if tab === '변경 이력'}
 		<div class="card">
 			<h2>변경 이력</h2>
-			<p class="muted">수정하면 바뀜 전후 값이 남습니다.</p>
+			<p class="muted">수정하면 바뀌기 전과 후의 값이 남습니다.</p>
 			<table class="sm"><thead><tr><th>시각</th><th>수정자</th><th>항목</th><th>전</th><th>후</th></tr></thead><tbody>
 				{#each logs as l}<tr><td>{l.at}</td><td>{l.by}</td><td>{l.field}</td><td>{v(l.before)}</td><td>{v(l.after)}</td></tr>{:else}<tr><td colspan="5" class="muted">변경 이력 없음</td></tr>{/each}
 			</tbody></table>
@@ -447,6 +539,7 @@
 {/if}
 
 <style>
+	.acts { white-space: nowrap; text-align: right; }
 	.mugshot { width: 56px; height: 56px; border-radius: 16px; object-fit: cover; border: 1px solid var(--line-strong); }
 	.dm-att { letter-spacing: 0.25em; font-size: 0.9rem; }
 	.dm-att .on { color: #14b4ae; }

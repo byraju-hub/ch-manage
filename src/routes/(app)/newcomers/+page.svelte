@@ -4,7 +4,8 @@
 	import { registry } from '#lib/registry/store.svelte.ts';
 	import { ageOf, ageText } from '#lib/registry/derive.ts';
 	import { fixCat } from '#lib/registry/config.ts';
-	import type { Person } from '#lib/registry/types.ts';
+	import { eduDeptFor } from '#lib/registry/year-settings.ts';
+	import type { EduDept, Person } from '#lib/registry/types.ts';
 
 	// 새가족 정착 흐름: 등록 → 새가족 교육 → 수료 → 소그룹 배정 → 정착 완료
 	// '정착 완료'를 누르면 교인구분 2단계가 새가족 → 장년(또는 나이에 맞는 부서)으로 바뀝니다.
@@ -49,7 +50,7 @@
 	});
 	const guide = (p: Person) => (p.guide_person_id ? registry.person(p.guide_person_id)?.name : p.guide_name) ?? '';
 
-	function startEdu(p: Person) { registry.addEducation({ person_id: p.id, course_id: 'ec1', start_date: today, end_date: null, completed: false, instructor: null, note: '진행 중' }); }
+	function startEdu(p: Person) { registry.addEducation({ person_id: p.id, course_id: registry.newcomerCourseId(true), start_date: today, end_date: null, completed: false, instructor: null, note: '진행 중' }); }
 	function finishEdu(p: Person) {
 		const r = registry.d.educationRecords.find((x) => x.person_id === p.id && !x.completed);
 		if (r) registry.completeEducation(r.id, today);
@@ -58,14 +59,15 @@
 		const v = pick[p.id] ?? { c: commByAge(p), g: '' };
 		if (v.c && v.g) registry.setGroup(p.id, v.c, v.g);
 	}
-	// 정착 완료: 나이에 맞는 2단계로 (20세 이상 → 장년)
+	// 정착 완료: 연간 설정의 교육부서 기준에 맞는 2단계와 교육부서로. 청년부 나이라도 기혼이면 장년, 생년월일을 모르면 장년
+	const L2 = { 장년: 'a', 청년부: 'y', 중고등부: 'h', 유초등부: 'e', 유치부: 'k', 영아부: 'b' } as const;
 	function settle(p: Person) {
-		const age = ageOf(p.birth_date) ?? 30;
 		const cur = p.category_id ?? 'm.n.a';
 		if (!cur.startsWith('m.')) return; // 미등록/타교인 등은 하위 단계가 없으므로 그대로
 		const l3 = cur.split('.')[2] ?? 'a';
-		const l2 = age <= 2 ? 'b' : age <= 6 ? 'k' : age <= 12 ? 'e' : age <= 18 ? 'h' : age <= 34 && p.marital_status !== '기혼' ? 'y' : 'a';
-		registry.updatePerson(p.id, { category_id: fixCat(`m.${l2}.${l3}`) });
+		let to = (p.birth_date && eduDeptFor(+p.birth_date.slice(0, 4), registry.ys)) || '장년';
+		if (to === '청년부' && p.marital_status === '기혼') to = '장년';
+		registry.updatePerson(p.id, { category_id: fixCat(`m.${L2[to as keyof typeof L2]}.${l3}`), edu_dept: to === '장년' ? null : (to as EduDept) });
 	}
 	const avgDays = $derived.by(() => {
 		const done = by('정착 완료');

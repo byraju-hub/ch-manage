@@ -29,9 +29,26 @@ function sortByDate<T extends { event_date?: string | null; start_date?: string 
 		.map((o) => o.x);
 }
 
+// 지금의 재적 상태를 정하는 기록 (서버의 data.php status_latest 와 같은 규칙. 고치면 함께 고칠 것)
+//  - 날짜가 가장 늦은 것, 같으면 나중에 입력한 것
+//  - 날짜를 모르는 보류·보관·전출·별세·제적·복적은 그때까지 입력한 기록 바로 다음의 일로 본다
+//  - 첫 등록을 나중에 채워 넣은 경우에는 그 등록 다음의 일로 본다. 날짜를 모르는 등록·전입은 가장 오래된 일
+export function latestStatus(events: StatusEvent[]): StatusEvent | null {
+	const isReg = (e: StatusEvent) => e.kind === '등록' || e.kind === '전입';
+	const firstReg = events.findIndex(isReg);
+	let best: StatusEvent | null = null, bestKey = '', seen = '';
+	events.forEach((e, i) => {
+		let key = e.event_date ?? '';
+		if (!key && !isReg(e)) key = firstReg > i ? `${[seen, events[firstReg].event_date ?? ''].sort()[1]}~` : seen;
+		if (e.event_date && e.event_date > seen) seen = e.event_date;
+		if (!best || key >= bestKey) { best = e; bestKey = key; }
+	});
+	return best;
+}
+
 export function currentStatus(events: StatusEvent[]): CurrentStatus & { label: string } {
-	if (!events.length) return { status: null, memberCert: false, label: '기록 없음' };
-	const last = sortByDate(events).at(-1)!;
+	const last = latestStatus(events);
+	if (!last) return { status: null, memberCert: false, label: '기록 없음' };
 	return { status: last.kind, memberCert: STATUS_ON[last.kind], label: STATUS_NOW[last.kind] };
 }
 
@@ -52,9 +69,34 @@ export function currentFaith(events: FaithEvent[], person: Pick<Person, 'faith_c
 	return '미확인';
 }
 
+// 한 사람이 지금 맡은 직분들 (직분마다 하나). 서버의 data.php office_live 와 같은 규칙
+//  - 같은 직분은 가장 나중 기록이 지금 값: 시무 뒤에 은퇴를 적으면 은퇴. 사임이면 그 직분은 없음
+//  - 날짜를 모르는 기록은 그때까지 입력한 기록 다음의 일. 단 은퇴·원로·명예 뒤에 날짜 없이 적은 시무는 지난 일,
+//    날짜 없는 은퇴·원로·명예 뒤에 적은 시무도 지난 일로 본다
+export function liveOffices(terms: OfficeTerm[]): OfficeTerm[] {
+	const by = new Map<string, OfficeTerm[]>();
+	for (const t of terms) if (!t.end_date || t.rank_status === '사임') by.set(t.office, [...(by.get(t.office) ?? []), t]);
+	const out: OfficeTerm[] = [];
+	for (const list of by.values()) {
+		const retired = (t: OfficeTerm) => ['은퇴', '원로', '명예'].includes(t.rank_status);
+		const serving = (t: OfficeTerm) => t.rank_status === '시무' || t.rank_status === '서리';
+		let best: OfficeTerm | null = null, bestKey = '', seen = '', wasRetired = false;
+		list.forEach((t, i) => {
+			let key = t.start_date ?? '';
+			if (!key && retired(t)) key = `${[seen, ...list.slice(i + 1).filter(serving).map((x) => x.start_date ?? '')].sort().at(-1)}~`;
+			else if (!key && !(serving(t) && wasRetired)) key = seen;
+			if (t.start_date && t.start_date > seen) seen = t.start_date;
+			if (retired(t)) wasRetired = true;
+			if (!best || key >= bestKey) { best = t; bestKey = key; }
+		});
+		if (best && (best as OfficeTerm).rank_status !== '사임') out.push(best);
+	}
+	return out;
+}
+
 export function currentOffice(terms: OfficeTerm[]): OfficeTerm | null {
-	// 끝나지 않았고 사임이 아닌 직분 중 가장 높은 것
-	const live = terms.filter((t) => !t.end_date && t.rank_status !== '사임');
+	// 지금 맡은 직분 중 가장 높은 것
+	const live = liveOffices(terms);
 	live.sort((a, b) => OFFICE_NAMES.indexOf(a.office) - OFFICE_NAMES.indexOf(b.office));
 	return live[0] ?? null;
 }

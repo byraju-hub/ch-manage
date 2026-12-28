@@ -29,15 +29,15 @@ class Dm {
 	}
 
 	/** 상태와 연결된 학생의 최근 출석을 다시 받는다. 부서 관리가 없거나 오류가 나도 교적은 그대로 쓴다. */
-	async refresh() {
+	async refresh(idle = false) {
 		try {
-			const s = await auth.api<{ available: boolean; reason?: string; prefix: string; links: number }>('GET', '/dm/status');
+			const s = await auth.api<{ available: boolean; reason?: string; prefix: string; links: number }>('GET', '/dm/status', undefined, { idle });
 			this.available = s.available;
 			this.reason = s.reason ?? '';
 			this.prefix = s.prefix;
 			this.linkCount = s.links;
 			if (!s.available || s.links === 0) { this.links = {}; this.att = {}; return; }
-			const o = await auth.api<{ links: Record<string, DmLinkInfo>; attendance: [string, string, 0 | 1][] }>('GET', '/dm/overview?weeks=26');
+			const o = await auth.api<{ links: Record<string, DmLinkInfo>; attendance: [string, string, 0 | 1][] }>('GET', '/dm/overview?weeks=26', undefined, { idle });
 			const att: Record<string, Record<string, boolean>> = {};
 			for (const [pid, sunday, ok] of o.attendance) (att[sunday] ??= {})[pid] = ok === 1;
 			this.links = o.links;

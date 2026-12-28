@@ -32,6 +32,7 @@
 				const type = mr.mimeType || 'audio/webm';
 				const ext = type.includes('mp4') ? 'm4a' : type.includes('ogg') ? 'ogg' : 'webm';
 				file = new File(chunks, `심방녹음-${nowStamp().replace(/[- :]/g, '')}.${ext}`, { type });
+				recUrl = URL.createObjectURL(file); recName = file.name;
 				rec = null;
 				run();
 			};
@@ -42,6 +43,10 @@
 			err = '마이크를 쓸 수 없습니다. 브라우저에서 마이크 권한을 허용해 주세요.';
 		}
 	}
+	// 분석이 실패해도 녹음은 잃지 않도록, 방금 녹음한 파일을 내려받을 수 있게 한다.
+	let recUrl = $state('');
+	let recName = $state('');
+	$effect(() => () => { if (recUrl) URL.revokeObjectURL(recUrl); });
 	function stopRec() { rec?.stop(); }
 	const mmss = (n: number) => `${String(Math.floor(n / 60)).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}`;
 
@@ -86,6 +91,7 @@
 	</div>
 	{#if msg}<p class="ok" style="margin:.6rem 0 0">{msg}</p>{/if}
 	{#if err}<p class="warn" style="margin:.6rem 0 0">{err}</p>{/if}
+	{#if recUrl}<p style="margin:.6rem 0 0"><a class="btn ghost sm" href={recUrl} download={recName}>녹음 파일 내려받기</a> <span class="muted" style="font-size:.8rem">화면을 옮기면 녹음이 사라집니다. 필요하면 먼저 내려받아 주세요.</span></p>{/if}
 	{#if transcript}
 		<button type="button" class="ghost sm" style="margin-top:.5rem" onclick={() => (open = !open)}>{open ? '받아쓰기 원문 접기' : '받아쓰기 원문 보기'}</button>
 		{#if open}<pre class="transcript">{transcript}</pre>{/if}

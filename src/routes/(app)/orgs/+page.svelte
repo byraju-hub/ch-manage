@@ -15,14 +15,14 @@
 
 	// 직분회: 지금 시무 중인 사람만
 	const holders = (office: string) =>
-		registry.d.officeTerms
-			.filter((t) => t.office === office && !t.end_date && t.rank_status === '시무')
+		registry.liveTerms
+			.filter((t) => t.office === office && t.rank_status === '시무')
 			.map((t) => ({ t, p: registry.person(t.person_id)!, s: registry.summary(registry.person(t.person_id)!) }))
 			.filter((x) => x.p && x.s.memberCert)
 			.sort((a, b) => (a.t.start_date ?? '').localeCompare(b.t.start_date ?? '') || a.p.name.localeCompare(b.p.name, 'ko'));
 	const others = (office: string) =>
-		registry.d.officeTerms
-			.filter((t) => t.office === office && !t.end_date && t.rank_status !== '시무' && t.rank_status !== '사임')
+		registry.liveTerms
+			.filter((t) => t.office === office && t.rank_status !== '시무')
 			.map((t) => ({ t, p: registry.person(t.person_id)! }))
 			.filter((x) => x.p);
 
@@ -63,7 +63,7 @@
 
 	// 서리집사: 올해 임명된(끝나지 않은) 서리·명예집사를 남자 서리집사 · 남자 명예집사 · 여자 서리집사로 나눔
 	const deaconBoxes = $derived.by(() => {
-		const terms = registry.d.officeTerms.filter((t) => t.office === '서리집사' && !t.end_date);
+		const terms = registry.liveTerms.filter((t) => t.office === '서리집사');
 		const pick = (status: string, gender: 'M' | 'F') => {
 			const ids = new Set(terms.filter((t) => t.rank_status === status).map((t) => t.person_id));
 			return [...ids].map((id) => registry.person(id)).filter((p) => !!p && p.gender === gender && registry.summary(p).memberCert)
@@ -203,7 +203,7 @@
 	{/if}
 {:else}
 	<div class="org-head">
-		<div><h2 style="margin:0">2026년도 교회 조직표</h2><span class="muted" style="font-size:.85rem">위원회 9개 · 부서 {units.filter((u) => u.parent_id).length}개 · 위원장 · 부서장 · 교역자는 '관리자 › 교회 설정'에서 바꿉니다</span></div>
+		<div><h2 style="margin:0">{YEAR}년도 교회 조직표</h2><span class="muted" style="font-size:.85rem">위원회 {committees.length}개 · 부서 {units.filter((u) => u.parent_id).length}개 · 위원장 · 부서장 · 교역자는 '관리자 › 교회 설정'에서 바꿉니다</span></div>
 		{#if registry.perms.export}<a class="btn ghost" href={hrefTo('/documents?doc=교회 조직표')}>조직표 출력</a>{/if}
 	</div>
 

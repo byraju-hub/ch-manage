@@ -61,7 +61,7 @@
 		</div>
 		<button type="button" onclick={save} disabled={!canEdit}>{year}년 설정 저장</button>
 	</div>
-	<p class="muted" style="margin:.5rem 0 0;font-size:.85rem">해마다 새로 정하는 기준입니다. 새해가 되면 지난해 설정을 가져와 고친 뒤 저장하세요. {registry.d.yearSettings?.[year] ? '' : '(아직 저장한 적이 없어 기본값을 보여 줍니다)'}</p>
+	<p class="muted" style="margin:.5rem 0 0;font-size:.85rem">해마다 새로 정하는 기준입니다. 새해가 되면 지난해 설정을 가져와 고친 뒤 저장하세요. {registry.d.yearSettings?.[year] ? '' : '(아직 저장하지 않아 최근 저장한 해의 설정을 이어서 쓰고 있습니다. 저장한 해가 없으면 기본값입니다)'}</p>
 	{#if msg}<p class="ok" style="margin:.6rem 0 0">{msg}</p>{/if}
 	{#if !canEdit}<p class="warn" style="margin:.6rem 0 0">연간 설정은 최고관리자·사이트 관리자만 바꿀 수 있습니다.</p>{/if}
 </div>

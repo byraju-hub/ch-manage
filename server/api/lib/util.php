@@ -28,15 +28,6 @@ function in_enum(array $b, string $key, array $allowed, string $label = ''): str
     return $v;
 }
 
-/** 길이 n 의 읽기 쉬운 임시 비밀번호 (헷갈리는 글자 제외) */
-function temp_password(int $n = 10): string
-{
-    $chars = 'abcdefghjkmnpqrstuvwxyzACDEFGHJKLMNPQRTUVWXY23456789';
-    $s = '';
-    for ($i = 0; $i < $n; $i++) $s .= $chars[random_int(0, strlen($chars) - 1)];
-    return $s;
-}
-
 /** 새 UUID(v4). 교인 영역의 id 와 같은 모양 */
 function new_uuid(): string
 {

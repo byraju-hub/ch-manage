@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 // 백업: 지금 내려받기, 서버에 보관, 되살리기, 자동 백업 상태. 모두 최고관리자만.
-// 백업 파일에는 비밀번호(해시)와 심방 기록까지 모두 들어 있으므로 다른 등급에는 열어 주지 않는다.
+// 백업 파일에는 교인 정보와 심방 기록까지 모두 들어 있으므로 다른 등급에는 열어 주지 않는다.
 
 function backup_status_payload(): array
 {
@@ -24,7 +24,12 @@ route('GET', '/backup/status', function () {
 /** 지금 백업을 만들어 바로 내려받는다. (주소를 열면 파일이 내려온다) */
 route('GET', '/backup/download', function () {
     require_super();
+    session_write_close();
+    backup_clean_temp();
     $tmp = backup_dir() . '/dl-' . bin2hex(random_bytes(4)) . '.tmp';
+    // 받는 중에 창을 닫아도 임시 파일이 남지 않게 한다.
+    ignore_user_abort(true);
+    register_shutdown_function(function () use ($tmp) { @unlink($tmp); @unlink($tmp . '.part'); });
     try {
         backup_create($tmp, '직접 내려받기');
     } catch (Throwable $e) {
@@ -50,6 +55,7 @@ route('GET', '/backup/file/{bname}', function (string $name) {
     $f = backup_dir() . '/' . $name;
     if (!backup_valid_name($name) || !is_file($f)) json_fail('not_found', '백업 파일을 찾을 수 없습니다.', 404);
     audit('보관 백업 내려받기', $name);
+    session_write_close();
     header('Content-Type: application/octet-stream');
     header('Content-Disposition: attachment; filename="' . $name . '"');
     header('Content-Length: ' . filesize($f));
@@ -61,6 +67,7 @@ route('GET', '/backup/file/{bname}', function (string $name) {
 /** 지금 백업을 서버에 보관해 둔다. */
 route('POST', '/backup/run', function () {
     require_super();
+    session_write_close();
     try {
         backup_create(backup_dir() . '/' . backup_name('manual'), '서버에 직접 보관');
     } catch (Throwable $e) {
@@ -143,10 +150,13 @@ route('POST', '/backup/restore', function () {
     // 계정은 만들지 않는다. 이어지지 않은 줄은 등급을 비워, 같은 아이디로 새로 가입한 사람이 옛 등급을 물려받지 않게 한다.
     try {
         cm_ra_link_accounts(db(), cm_config()['prefix'], ra_settings()['prefix'], false);
-        q('UPDATE ' . t('users') . " SET grade = NULL, status = '승인 대기' WHERE account_id IS NULL AND is_demo = 0");
+        // 체험 계정은 체험 계정끼리만 잇는다.
+        q('UPDATE ' . t('users') . ' u JOIN `' . ra_settings()['prefix'] . 'accounts` a ON a.login_id COLLATE utf8mb4_unicode_ci = u.login_id COLLATE utf8mb4_unicode_ci'
+            . ' SET u.account_id = a.id WHERE u.account_id IS NULL AND u.is_demo = 1 AND a.is_demo = 1');
     } catch (Throwable $e) {
         cm_log('error', 'relink after restore: ' . $e->getMessage());
     }
+    q('UPDATE ' . t('users') . " SET grade = NULL, status = '승인 대기' WHERE account_id IS NULL AND is_demo = 0");
     // 0.1.x 때 만든 백업에 든 예전 비밀번호 값은 남기지 않는다.
     q('UPDATE ' . t('users') . " SET password_hash = '', must_change_password = 0");
     $who = (string)$u['name'];

@@ -55,7 +55,7 @@
 	const heat = (v: number) => `color-mix(in srgb, var(--primary) ${Math.round(v * 0.62)}%, #fff)`;
 
 	// ---- 임직 ----
-	const live = $derived(registry.d.officeTerms.filter((t) => !t.end_date && t.rank_status !== '사임'));
+	const live = $derived(registry.liveTerms);
 	const matrix = (office: string, st: string) => live.filter((t) => t.office === office && t.rank_status === st && registry.person(t.person_id)).length;
 	const years = Array.from({ length: 10 }, (_, i) => new Date().getFullYear() - i);
 	const ordYear = (office: string, y: number) => registry.d.officeTerms.filter((t) => t.office === office && t.start_date?.startsWith(String(y)) && t.rank_status !== '은퇴' && t.rank_status !== '원로').length;

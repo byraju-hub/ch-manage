@@ -225,17 +225,17 @@
 		</div>
 		<div class="card">
 			<h2>교회 조직표 <span class="tag">위원회 / 부서</span></h2>
-			<p class="muted">위원회마다 위원장(장로), 부서마다 부서장 · 교역자(각 한 명)와 담당자(여러 명)를 정합니다. 조직 › 교회 조직표에는 부서장과 교역자만 보입니다. ▲▼로 순서를 바꿉니다. 교인 카드의 '교회봉사'에서 이 부서 목록을 고릅니다. 봉사자가 있는 부서는 지울 수 없습니다.</p>
+			<p class="muted">위원회마다 위원장, 부서마다 부서장 · 교역자(각 한 명)와 담당자(여러 명)를 정합니다. 조직 › 교회 조직표에는 부서장과 교역자만 보입니다. ▲▼로 순서를 바꿉니다. 교인 카드의 '교회봉사'에서 이 부서 목록을 고릅니다. 봉사자가 있는 부서는 지울 수 없습니다.</p>
 			{#if orgMsg}<div class="warn" role="alert" style="margin:.6rem 0">{orgMsg}</div>{/if}
 			{#each committees as c, ci (c.id)}
 				<div class="org-edit">
 					<div class="cat-row">
 						<span class="lvl">{ci + 1}</span><input value={c.name} onchange={(e) => { orgMsg = registry.renameOrgUnit(c.id, e.currentTarget.value) ?? ''; if (orgMsg) e.currentTarget.value = c.name; }} style="max-width:12rem" />
 						<span class="muted" style="font-size:.8rem">위원장</span>
-						<div style="width:14rem"><PersonPicker compact value={c.leader_id ?? ''} placeholder="장로 검색" onpick={(id) => registry.setOrgLeader(c.id, id)} /></div>
+						<div style="width:14rem"><PersonPicker compact value={c.leader_id ?? ''} placeholder="위원장 검색" onpick={(id) => registry.setOrgLeader(c.id, id)} /></div>
 						<button type="button" class="ghost sm" onclick={() => registry.moveOrgUnit(c.id, -1)} aria-label="위로">▲</button>
 						<button type="button" class="ghost sm" onclick={() => registry.moveOrgUnit(c.id, 1)} aria-label="아래로">▼</button>
-						<button type="button" class="ghost sm" onclick={() => { if (!registry.deleteOrgUnit(c.id)) msg = '봉사자가 있는 부서가 있어 지울 수 없습니다.'; else msg = ''; }}>삭제</button>
+						<button type="button" class="ghost sm" onclick={() => { if (!confirm(`'${c.name}' 위원회와 그 아래 부서를 모두 지웁니다. 되돌릴 수 없습니다. 계속할까요?`)) return; if (!registry.deleteOrgUnit(c.id)) msg = '봉사자가 있는 부서가 있어 지울 수 없습니다.'; else msg = ''; }}>삭제</button>
 					</div>
 					<table class="sm" style="margin-top:.4rem">
 						<thead><tr><th>부서</th><th style="min-width:13rem">부서장</th><th style="min-width:13rem">교역자</th><th style="min-width:16rem">담당자 (이름을 쓰고 쉼표)</th><th>봉사</th><th></th></tr></thead>
@@ -250,7 +250,7 @@
 									<td style="white-space:nowrap">
 										<button type="button" class="ghost sm" onclick={() => registry.moveOrgUnit(d.id, -1)} aria-label="위로">▲</button>
 										<button type="button" class="ghost sm" onclick={() => registry.moveOrgUnit(d.id, 1)} aria-label="아래로">▼</button>
-										<button type="button" class="ghost sm" onclick={() => { if (!registry.deleteOrgUnit(d.id)) msg = '봉사자가 있는 부서는 지울 수 없습니다.'; else msg = ''; }}>삭제</button>
+										<button type="button" class="ghost sm" onclick={() => { if (!confirm(`'${d.name}' 부서를 지웁니다. 되돌릴 수 없습니다. 계속할까요?`)) return; if (!registry.deleteOrgUnit(d.id)) msg = '봉사자가 있는 부서는 지울 수 없습니다.'; else msg = ''; }}>삭제</button>
 									</td>
 								</tr>
 							{/each}

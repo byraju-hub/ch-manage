@@ -8,6 +8,7 @@ declare(strict_types=1);
 const SMS_BASE = 'https://api.solapi.com';
 const AI_BASE = 'https://generativelanguage.googleapis.com';
 const AI_DEFAULT_MODEL = 'gemini-2.5-flash';
+const AI_NEXT_MODEL = 'gemini-3.5-flash';  // 기본 모델이 없어졌을 때(404) 이어서 쓰는 모델 (구글이 안내한 다음 모델)
 const AI_MAX_BYTES = 14_000_000;   // 한 번에 AI 로 보내는 파일 크기(바이트). 인코딩하면 커지므로 안전하게 이 정도까지만
 const TMP_CHUNK = 60_000;          // 큰 파일을 올릴 때 한 번에 보내는 조각 크기 (호스팅의 128KB 한도 아래)
 const SMS_DAILY_LIMIT = 3000;      // 하루에 보낼 수 있는 문자 수 (실수로 많이 보내는 것을 막는 안전장치)
@@ -129,11 +130,14 @@ function ai_json(array $parts): array
     if (empty($c['key'])) throw new RuntimeException('AI 서비스 키가 설정되지 않았습니다.');
     $model = preg_match('/^[\w.\-]{3,60}$/', (string)($c['model'] ?? '')) ? $c['model'] : AI_DEFAULT_MODEL;
     $body = json_encode(['contents' => [['role' => 'user', 'parts' => $parts]], 'generationConfig' => ['responseMimeType' => 'application/json', 'temperature' => 0.1]], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
-    $r = http_call('POST', ai_base() . '/v1beta/models/' . $model . ':generateContent', ['x-goog-api-key: ' . $c['key'], 'Content-Type: application/json'], $body, 180);
+    $call = fn(string $m) => http_call('POST', ai_base() . '/v1beta/models/' . $m . ':generateContent', ['x-goog-api-key: ' . $c['key'], 'Content-Type: application/json'], $body, 180);
+    $r = $call($model);
+    if ($r['status'] === 404 && $model === AI_DEFAULT_MODEL) $r = $call(AI_NEXT_MODEL);
     $j = json_decode($r['body'], true);
     if ($r['status'] < 200 || $r['status'] >= 300 || !is_array($j)) {
         $m = is_array($j) ? (string)($j['error']['message'] ?? '') : '';
         if (in_array($r['status'], [400, 401, 403], true) && stripos($m, 'key') !== false) throw new RuntimeException('AI 서비스 키가 맞지 않습니다.');
+        if ($r['status'] === 404) throw new RuntimeException('고른 AI 모델을 쓸 수 없습니다. 관리자 › 외부 서비스에서 모델 이름을 비우거나 바꿔 주세요.');
         if ($r['status'] === 429) throw new RuntimeException('AI 서비스의 사용 한도를 넘었습니다. 잠시 뒤 다시 시도해 주세요.');
         throw new RuntimeException('AI 서비스 오류(' . $r['status'] . ')' . ($m !== '' ? ': ' . mb_substr($m, 0, 120) : ''));
     }
@@ -241,17 +245,23 @@ function retention_cfg(): array
     return ['auto' => $c['auto'] ?? true, 'years' => max(1, min(30, (int)($c['years'] ?? 5))), 'logYears' => max(LOG_YEARS_MIN, min(10, (int)($c['logYears'] ?? 3)))];
 }
 
-/** 전출·별세·제적(마지막 재적 상태)이고 그 날짜로부터 $years 년이 지났는데 아직 정리하지 않은 교인(샘플 제외). @return string[] 교인 id */
+/** 전출·별세·제적(마지막 재적 상태)이고 그 날짜로부터 $years 년이 지났는데 아직 정리하지 않은 교인(샘플 제외). 날짜를 모르면 정리하지 않는다. @return string[] 교인 id */
 function retention_due(int $years): array
 {
     $cut = date('Y-m-d', strtotime("-{$years} years"));
-    $sql = 'SELECT p.id FROM ' . t('people') . ' p JOIN ' . t('status_events') . ' e ON e.id = ('
-        . 'SELECT e2.id FROM ' . t('status_events') . ' e2 WHERE e2.person_id = p.id ORDER BY e2.event_date DESC, e2.seq DESC LIMIT 1)'
-        . " WHERE p.purged_on IS NULL AND p.is_sample = 0 AND e.kind IN ('전출','별세','제적') AND e.event_date IS NOT NULL AND e.event_date <= ?";
-    return array_column(rows($sql, [$cut]), 'id');
+    $gone = "('전출','별세','제적')";
+    $by = [];
+    foreach (rows('SELECT e.person_id, e.kind, e.event_date FROM ' . t('status_events') . ' e JOIN ' . t('people') . ' p ON p.id = e.person_id'
+        . ' WHERE p.purged_on IS NULL AND p.is_sample = 0 AND EXISTS (SELECT 1 FROM ' . t('status_events') . " g WHERE g.person_id = p.id AND g.kind IN {$gone} AND g.event_date <= ?) ORDER BY e.seq", [$cut]) as $e) $by[$e['person_id']][] = $e;
+    $out = [];
+    foreach ($by as $pid => $events) {
+        $last = status_latest($events);
+        if (in_array($last['kind'], ['전출', '별세', '제적'], true) && $last['event_date'] !== null && $last['event_date'] <= $cut) $out[] = (string)$pid;
+    }
+    return $out;
 }
 
-/** 인적사항(연락처·주소·생일·직업·메모·사진·수정 이력)을 지운다. 이름·교번·재적 이력·세례·직분 같은 교회 기록은 보관한다. @return int 정리한 교인 수 */
+/** 인적사항(연락처·주소·생일·직업·메모·심방 기록·특이사항·사진·수정 이력 등)을 지운다. 이름·교번·재적 이력·세례·직분 같은 교회 기록은 보관한다. @return int 정리한 교인 수 */
 function retention_purge(array $ids): int
 {
     if (!$ids) return 0;
@@ -259,12 +269,17 @@ function retention_purge(array $ids): int
     $photos = [];
     $pdo->beginTransaction();
     try {
+        data_lock();
         foreach ($ids as $id) {
             $photo = val('SELECT photo FROM ' . t('people') . ' WHERE id = ?', [$id]);
             if ($photo) $photos[] = (string)$photo;
             q('UPDATE ' . t('people') . ' SET phone=NULL, email=NULL, birth_date=NULL, birth_lunar=0, address_zip=NULL, address1=NULL, address2=NULL, occupation=NULL, workplace=NULL, car_number=NULL,'
-                . ' marital_status=NULL, wedding_date=NULL, previous_church=NULL, guide_person_id=NULL, guide_name=NULL, note=NULL, photo=NULL, purged_on=CURDATE() WHERE id = ?', [$id]);
-            foreach (['change_log', 'notes', 'legacy_memos'] as $tbl) q('DELETE FROM ' . t($tbl) . ' WHERE person_id = ?', [$id]);
+                . ' marital_status=NULL, wedding_date=NULL, previous_church=NULL, guide_person_id=NULL, guide_name=NULL, note=NULL, photo=NULL, big_family_head_id=NULL, big_family_relation=NULL, purged_on=CURDATE() WHERE id = ?', [$id]);
+            foreach (['change_log', 'notes', 'legacy_memos', 'visits', 'group_notes'] as $tbl) q('DELETE FROM ' . t($tbl) . ' WHERE person_id = ?', [$id]);
+            q('DELETE FROM ' . t('events') . " WHERE person_id = ? AND kind = '성도'", [$id]); // 입원·수술 같은 개인 일정
+            foreach (['worship_attendance', 'group_attendance'] as $tbl) q('UPDATE ' . t($tbl) . ' SET reason = NULL WHERE person_id = ?', [$id]); // 출석 여부는 통계로 남김
+            q('UPDATE ' . t('consents') . ' SET guardian_name = NULL WHERE person_id = ?', [$id]);
+            q('UPDATE ' . t('household_members') . ' SET note = NULL WHERE person_id = ?', [$id]);
         }
         q('UPDATE ' . t('meta') . " SET v = v + 1 WHERE k = 'data_version'");
         $pdo->commit();
@@ -283,21 +298,47 @@ function retention_purge_logs(int $years): int
     return q('DELETE FROM ' . t('access_log') . ' WHERE at < ?', [$cut])->rowCount() + q('DELETE FROM ' . t('change_log') . ' WHERE at < ?', [$cut])->rowCount();
 }
 
-/** 하루에 한 번, 누군가 프로그램을 쓰는 중에 정리한다. (자동 백업과 같은 방식) */
+/**
+ * 정리 직전의 자료를 서버에 한 번 보관한 뒤 정리한다. 보관에 실패하면 정리하지 않고 예외를 낸다.
+ * 보관본에는 지울 정보가 들어 있으므로 가장 최근 것 하나만 남긴다. (되살리기 직전 보관본과 따로 센다.)
+ * @return array{people:int, logs:int}
+ */
+function retention_run(array $cfg): array
+{
+    $ids = retention_due($cfg['years']);
+    if ($ids && backup_zlib_ok()) {
+        backup_create(backup_dir() . '/' . backup_name('purge'), '개인정보 정리 직전 자동 보관');
+        backup_prune('purge', 1);
+    }
+    $n = retention_purge($ids);
+    $logs = retention_purge_logs($cfg['logYears']);
+    meta_set('retention_last', date('Y-m-d'));
+    meta_set('retention_result', json_encode(['at' => date('Y-m-d H:i:s'), 'people' => $n, 'logs' => $logs], JSON_UNESCAPED_UNICODE));
+    return ['people' => $n, 'logs' => $logs];
+}
+
+/** 하루에 한 번, 누군가 프로그램을 쓰는 중에 정리한다. (자동 백업과 같은 방식) 실패하면 1시간 뒤에 다시 한다. */
 function retention_maybe_run(): void
 {
     try {
         $cfg = retention_cfg();
         if (!$cfg['auto'] || meta_get('retention_last') === date('Y-m-d')) return;
-        meta_set('retention_last', date('Y-m-d'));
-        $ids = retention_due($cfg['years']);
-        if ($ids && backup_zlib_ok()) {
-            try { backup_create(backup_dir() . '/' . backup_name('pre'), '개인정보 정리 직전 자동 보관'); backup_prune('pre', 3); } catch (Throwable $e) { cm_log('error', '정리 전 백업 실패: ' . $e->getMessage()); }
+        $failed = meta_get('retention_failed_at');
+        if ($failed !== null && time() - (int)strtotime($failed) < 3600) return;
+        $lock = fopen(backup_dir() . '/.retention-lock', 'c');
+        if (!$lock || !flock($lock, LOCK_EX | LOCK_NB)) return;
+        try {
+            if (meta_get('retention_last') === date('Y-m-d')) return; // 그 사이 다른 요청이 했다
+            $r = retention_run($cfg);
+            q('DELETE FROM ' . t('meta') . " WHERE k = 'retention_failed_at'");
+            if ($r['people'] || $r['logs']) audit('개인정보 자동 정리', '', $r);
+        } catch (Throwable $e) {
+            meta_set('retention_failed_at', date('Y-m-d H:i:s'));
+            throw $e;
+        } finally {
+            flock($lock, LOCK_UN);
+            fclose($lock);
         }
-        $n = retention_purge($ids);
-        $logs = retention_purge_logs($cfg['logYears']);
-        meta_set('retention_result', json_encode(['at' => date('Y-m-d H:i:s'), 'people' => $n, 'logs' => $logs], JSON_UNESCAPED_UNICODE));
-        if ($n || $logs) audit('개인정보 자동 정리', '', ['people' => $n, 'logs' => $logs]);
     } catch (Throwable $e) {
         cm_log('error', 'retention: ' . $e->getMessage());
     }

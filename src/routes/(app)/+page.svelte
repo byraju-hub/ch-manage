@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { isoDate } from '#lib/registry/calendar.ts';
+	import { daysBetween, nextBirthday } from '#lib/registry/lunar.ts';
 	import { hrefTo } from '#lib/registry/paths.ts';
 	import SamplePanel from '#lib/components/SamplePanel.svelte';
 	// 대시보드: 통합 검색, 숫자 카드 8개, 캘린더, 출석 추이, 생일, 장기 결석, 새가족, 최근 심방
@@ -91,13 +93,12 @@
 		return [...m.entries()].sort((a, b) => (unit === 'community' ? b[1].total - a[1].total : b[1].present / b[1].total - a[1].present / a[1].total));
 	});
 
-	// ---- 장기 결석: 교인구분이 '교인 › … › 예배출석·가끔출석'인 사람 중 2달 이상 주일에 나오지 않은 사람 ----
+	// ---- 장기 결석: 교인구분이 '교인 › … › 예배출석·가끔출석'인 사람 중 연간 설정에서 정한 주 수 이상 주일에 나오지 않은 사람 ----
 	// (재적 상태가 아니라 교인구분 3단계를 기준으로 함. 불출석으로 분류된 사람은 이미 아는 경우라 뺌)
-	const LONG = recentSundays(26, today); // 최근 반년 주일
+	const LONG = recentSundays(53, today); // 최근 1년 주일
 	// 장기 결석 기준(주)과 새가족 기간(일)은 '관리자 › 교회 설정 › 연간 설정'에서 정함
 	const absentWeeks = $derived(registry.ys.absentWeeks);
 	const newcomerDays = $derived(registry.ys.newcomerDays);
-	const twoMonthsAgo = $derived.by(() => { const d = new Date(t0); d.setDate(d.getDate() - absentWeeks * 7); return d; });
 	const absent = $derived(
 		rows
 			.filter(({ s }) => s.cat1 === '교인' && (s.cat3 === '예배출석' || s.cat3 === '가끔출석'))
@@ -112,35 +113,28 @@
 				}
 				return { p, s, streak, lastSeen };
 			})
-			.filter(() => LONG.some((w) => registry.hasWorshipRecord(w))) // 출석 기록이 하나도 없으면 알림 없음
-			.filter((x) => !x.lastSeen || new Date(x.lastSeen) < twoMonthsAgo)
+			// 출석을 기록한 주일만 세어서 기준을 넘은 사람 (기록이 몇 주뿐이면 아무도 나오지 않음)
+			.filter((x) => x.streak >= absentWeeks)
 			.sort((a, b) => b.streak - a.streak)
 	);
 
 	// ---- 생일 ----
-	// (음력 생일의 양력 변환은 앞으로 할 일입니다. store.svelte.ts 의 캘린더 주석 참고)
+	// (음력 생일은 그해의 양력 날짜로 바꿔서 셈: lunar.ts)
 	let range = $state<'week' | 'month'>('week');
 	const occurrences = $derived.by(() => {
 		const out: { id: string; name: string; kind: '생일'; md: string; d: number; n: number; lunar: boolean; group: string }[] = [];
-		const next = (iso: string) => {
-			const [, m, d] = iso.split('-').map(Number);
-			let n = new Date(today.getFullYear(), m - 1, d);
-			if (n < t0) n = new Date(today.getFullYear() + 1, m - 1, d);
-			return { n, days: Math.round((+n - +t0) / 864e5) };
-		};
+		const from = isoDate(t0);
 		for (const { p, s } of members) {
-			if (p.birth_date) {
-				const { n, days } = next(p.birth_date);
-				out.push({ id: p.id, name: p.name, kind: '생일', md: `${n.getMonth() + 1}월 ${n.getDate()}일`, d: days, n: n.getFullYear() - +p.birth_date.slice(0, 4), lunar: p.birth_lunar, group: s.smallGroup });
-			}
+			const b = p.birth_date ? nextBirthday(p.birth_date, p.birth_lunar, from) : null;
+			if (b) out.push({ id: p.id, name: p.name, kind: '생일', md: `${+b.date.slice(5, 7)}월 ${+b.date.slice(8)}일`, d: daysBetween(from, b.date), n: b.age, lunar: p.birth_lunar, group: s.smallGroup });
 		}
 		return out.sort((a, b) => a.d - b.d);
 	});
 	// 이번 주(일요일~토요일) 생일자 수
 	const weekBirthdays = $derived.by(() => {
 		const sun = new Date(t0); sun.setDate(t0.getDate() - t0.getDay());
-		const days = new Set(Array.from({ length: 7 }, (_, i) => { const d = new Date(sun); d.setDate(sun.getDate() + i); return `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }));
-		return members.filter(({ p }) => p.birth_date && days.has(p.birth_date.slice(5))).length;
+		const from = isoDate(sun);
+		return members.filter(({ p }) => { const b = p.birth_date ? nextBirthday(p.birth_date, p.birth_lunar, from) : null; return !!b && daysBetween(from, b.date) < 7; }).length;
 	});
 	// 지난 주일의 소그룹·교육부서 출석
 	// 소그룹 출석은 저장된 소그룹 출석 기록으로, 교육부서 출석은 부서 관리와 연결된 기록을 우선해서 셉니다.
@@ -390,7 +384,7 @@
 				</div>
 			</div>
 		{:else}
-			<p class="empty">2달 이상 결석한 예배출석·가끔출석 교인이 없습니다.</p>
+			<p class="empty">{absentWeeks}주 이상 결석한 예배출석·가끔출석 교인이 없습니다.</p>
 		{/each}
 		</div>
 		<p style="margin:.7rem 0 0;font-size:.88rem"><a href={hrefTo('/members?l3=장기결석자')}>이미 '장기결석자'로 분류된 교인 {longCount}명 보기 →</a></p>

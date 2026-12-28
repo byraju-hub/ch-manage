@@ -34,7 +34,7 @@
 </script>
 
 <div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:.6rem;margin-bottom:.6rem">
-	<h1 style="margin:0">{registry.t1} 편성표 <small class="muted">3개 {registry.t1} · {registry.t2} {groups.filter((g) => !g.care).length}개 + 자녀돌봄</small></h1>
+	<h1 style="margin:0">{registry.t1} 편성표 <small class="muted">{registry.communities.length}개 {registry.t1} · {registry.t2} {groups.filter((g) => !g.care).length}개 + 자녀돌봄</small></h1>
 </div>
 <p class="muted" style="margin-top:0">{registry.t1}{registry.josa(registry.t1, '과')} {registry.t2} 편성표입니다.</p>
 

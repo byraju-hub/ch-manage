@@ -22,7 +22,13 @@ export function classifyPlan(title: string): PlanKind {
 	if (SEASON_WORDS.some((w) => t.includes(squeeze(w)))) return '교회 절기';
 	return '사역 일정';
 }
-export const isHolidayTitle = (title: string) => HOLIDAY_WORDS.some((w) => squeeze(title).includes(squeeze(w)));
+// 제목이 공휴일 이름뿐일 때만 뺀다. '광복절 연합예배'·'어린이날 체육대회'처럼 교회 행사가 붙은 줄은 남긴다.
+export const isHolidayTitle = (title: string) => {
+	let t = squeeze(title);
+	const had = HOLIDAY_WORDS.some((w) => t.includes(squeeze(w)));
+	for (const w of [...HOLIDAY_WORDS].map(squeeze).sort((a, b) => b.length - a.length)) t = t.split(w).join('');
+	return had && !t.replace(/연휴|공휴일|휴일|휴무|당일|대체|시작|기간|법정|국경일|첫날|마지막날|\d+일|[^0-9A-Za-z가-힣]/g, '');
+};
 
 export interface PlanRow {
 	date: string;

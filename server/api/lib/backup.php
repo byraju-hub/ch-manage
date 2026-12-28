@@ -8,11 +8,14 @@ declare(strict_types=1);
 //   {"kind":"row", "t":"people", "r":{열이름: 값, ...}}
 //   {"kind":"file", "path":"photos/xxx.jpg", "b64":"..."}
 //   {"kind":"end", "rows":N, "files":M}      ← 이 줄이 없으면 중간에 끊긴 파일로 보고 되살리지 않는다.
-// 비밀번호(해시)가 들어 있으므로 최고관리자만 내려받고 되살릴 수 있다.
+// 교인 정보와 심방 기록이 모두 들어 있으므로 최고관리자만 내려받고 되살릴 수 있다. (비밀번호는 raju-auth 에 있어 들어 있지 않다.)
 // 서버에 보관하는 백업은 data/backups/ 에 둔다. (data 폴더는 웹에서 직접 열리지 않는다.)
 
 const BACKUP_FORMAT = 1;
 const BACKUP_SKIP_TABLES = ['login_attempts', 'sso_tickets']; // 로그인 시도 제한 기록과 재정 입장권(30초짜리 임시 값)은 백업하지 않는다.
+// 이 서버의 사정을 적어 둔 값: 다른 서버에서 만든 백업을 되살려도 지금 것을 지킨다. (구조 버전, 통합 로그인·다른 프로그램 연결, 백업·정리한 때)
+const BACKUP_KEEP_META = ['schema_version', 'data_version', 'installed_at', 'raju_auth', 'raju_grants_copied', 'dm_prefix', 'dm_data_dir', 'finance',
+    'backup_last_auto', 'backup_last_manual', 'backup_failed_at', 'retention_last', 'retention_failed_at', 'retention_result'];
 const BACKUP_CHUNK = 60_000;                    // 되살릴 파일을 올릴 때 한 번에 보내는 크기(바이트). 호스팅의 128KB 한도 아래로.
 
 function backup_dir(): string
@@ -111,7 +114,7 @@ function backup_create(string $path, string $note = ''): string
     return $path;
 }
 
-/** 서버에 보관한 백업 파일 이름 규칙. 이름에 종류가 들어간다: auto(자동), manual(직접), pre(되살리기 직전) */
+/** 서버에 보관한 백업 파일 이름 규칙. 이름에 종류가 들어간다: auto(자동), manual(직접), pre(되살리기 직전), purge(개인정보 정리 직전) */
 function backup_name(string $kind): string
 {
     // 같은 초에 두 번 만들어도 앞의 파일을 덮어쓰지 않도록 번호를 붙인다. (되살리기 직전 보관본으로 곧바로 되돌릴 때 필요)
@@ -123,7 +126,7 @@ function backup_name(string $kind): string
 
 function backup_valid_name(string $n): bool
 {
-    return (bool)preg_match('/^cm-(auto|manual|pre)-\d{8}-\d{6}(-\d{1,2})?\.cmbak$/', $n);
+    return (bool)preg_match('/^cm-(auto|manual|pre|purge)-\d{8}-\d{6}(-\d{1,2})?\.cmbak$/', $n);
 }
 
 /** @return array<int, array{name:string,kind:string,size:int,at:string}> 최신순 */
@@ -133,7 +136,7 @@ function backup_list(): array
     foreach (glob(backup_dir() . '/cm-*.cmbak') ?: [] as $f) {
         $n = basename($f);
         if (!backup_valid_name($n)) continue;
-        preg_match('/^cm-(auto|manual|pre)-(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})/', $n, $m);
+        preg_match('/^cm-(auto|manual|pre|purge)-(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})/', $n, $m);
         $out[] = ['name' => $n, 'kind' => $m[1], 'size' => (int)filesize($f), 'at' => "{$m[2]}-{$m[3]}-{$m[4]} {$m[5]}:{$m[6]}"];
     }
     usort($out, fn($a, $b) => strcmp($b['at'] . $b['name'], $a['at'] . $a['name']));
@@ -186,6 +189,7 @@ function backup_due_since(array $cfg, ?DateTimeImmutable $now = null): DateTimeI
 function backup_maybe_run(): void
 {
     try {
+        backup_clean_temp();
         $cfg = backup_cfg();
         if (empty($cfg['auto']) || !backup_zlib_ok()) return;
         $last = meta_get('backup_last_auto');
@@ -278,10 +282,12 @@ function backup_restore(string $path): array
         $h = gzopen($path, 'rb');
         $pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
         $pdo->beginTransaction();
+        data_lock();
         $mine = backup_tables();
         $inBackup = array_flip($info['tables']);
         // 지금 있는 표는 모두 비운다 (백업에 없는 표는 비어 있는 상태가 된다).
-        foreach ($mine as $name) if ($name !== 'meta') $pdo->exec('DELETE FROM ' . t($name));
+        // 접속 기록은 비우지 않고 백업의 것을 보탠다(되살리기 전에 누가 무엇을 했는지 남아야 한다).
+        foreach ($mine as $name) if (!in_array($name, ['meta', 'access_log'], true)) $pdo->exec('DELETE FROM ' . t($name));
         $cols = []; $ins = [];
         $nRows = 0; $nFiles = 0; $backupDataVersion = 0;
         while (($line = gzgets($h)) !== false) {
@@ -291,18 +297,22 @@ function backup_restore(string $path): array
                 $name = (string)$o['t'];
                 if (!in_array($name, $mine, true) || !isset($inBackup[$name])) continue; // 지금 프로그램에 없는 표는 건너뜀
                 if ($name === 'meta') {
-                    if (in_array($o['r']['k'] ?? '', ['schema_version', 'data_version'], true)) {
-                        if (($o['r']['k'] ?? '') === 'data_version') $backupDataVersion = (int)$o['r']['v'];
-                        continue; // 구조 버전은 지금 것을 유지
-                    }
+                    $k = (string)($o['r']['k'] ?? '');
+                    if ($k === 'data_version') $backupDataVersion = (int)$o['r']['v'];
+                    if (in_array($k, BACKUP_KEEP_META, true) || str_starts_with($k, 'int_')) continue;
+                    // 증명서 번호는 뒤로 돌아가지 않게 한다 (이미 나간 번호를 다시 쓰지 않도록)
+                    if (str_starts_with($k, 'cert_seq_')) $o['r']['v'] = (string)max((int)$o['r']['v'], (int)meta_get($k));
                 }
+                // 계정 번호는 이 서버의 raju-auth 와 다를 수 있다. 비워 두면 되살린 뒤 아이디로 다시 잇는다.
+                if ($name === 'users') $o['r']['account_id'] = null;
+                if ($name === 'access_log') unset($o['r']['seq']);
                 $cols[$name] ??= backup_columns($name);
                 $r = array_intersect_key($o['r'], $cols[$name]); // 지금 표에 없는 열(옛 백업의 지워진 열)은 버린다
                 if (!$r) continue;
                 $key = $name . '|' . implode(',', array_keys($r));
                 if (!isset($ins[$key])) {
                     $ks = array_keys($r);
-                    $ins[$key] = $pdo->prepare('REPLACE INTO ' . t($name) . ' (' . implode(',', array_map(fn($k) => '`' . $k . '`', $ks)) . ') VALUES (' . implode(',', array_fill(0, count($ks), '?')) . ')');
+                    $ins[$key] = $pdo->prepare(($name === 'access_log' ? 'INSERT IGNORE INTO ' : 'REPLACE INTO ') . t($name) . ' (' . implode(',', array_map(fn($k) => '`' . $k . '`', $ks)) . ') VALUES (' . implode(',', array_fill(0, count($ks), '?')) . ')');
                 }
                 $ins[$key]->execute(array_values($r));
                 $nRows++;
@@ -362,4 +372,14 @@ function backup_upload_path(string $id): string
 function backup_clean_uploads(): void
 {
     foreach (glob(backup_dir() . '/uploading/*.part') ?: [] as $f) if (time() - (int)filemtime($f) > 3600) @unlink($f);
+}
+
+/** 내려받기·백업·되살리기가 중간에 끊겨 남은 임시 파일과 폴더 정리 (1시간 지난 것). 교인 자료가 들어 있으므로 오래 두지 않는다. */
+function backup_clean_temp(): void
+{
+    $old = fn(string $f) => time() - (int)@filemtime($f) > 3600;
+    foreach (array_merge(glob(backup_dir() . '/dl-*') ?: [], glob(backup_dir() . '/*.part') ?: []) as $f) if (is_file($f) && $old($f)) @unlink($f);
+    foreach (array_merge(glob(CM_DATA . '/uploads.restore-*') ?: [], glob(CM_DATA . '/uploads.old-*') ?: []) as $d) if (is_dir($d) && is_dir(CM_DATA . '/uploads') && $old($d)) backup_rmdir($d);
+    backup_clean_uploads();
+    tmp_clean();
 }

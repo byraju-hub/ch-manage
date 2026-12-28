@@ -24,24 +24,26 @@
 		}
 		return m;
 	});
-	const rateOf = (id: string, registered: string | null, group: string | null | undefined) => {
+	const rateOf = (id: string, registered: string | null, group: string | null | undefined): number | null => {
 		const recorded = (group && recordedOf.get(group)) || [];
 		const ws = recorded.filter((d) => !registered || d >= registered).map((d) => ({ d }));
-		if (!ws.length) return 0;
+		if (!ws.length) return null; // 기록이 없으면 0% 가 아니라 '기록 없음'
 		return Math.round((ws.filter((w) => registry.groupAttended(id, w.d)).length * 100) / ws.length);
 	};
-	const band = (r: number) => (r >= 80 ? 'hi' : r >= 50 ? 'mid' : 'lo');
-	type Row = (typeof active)[number] & { rate: number };
+	const pct = (r: number | null) => (r === null ? '기록 없음' : `${r}%`);
+	const mean = (xs: Row[]) => { const l = xs.filter((x) => x.rate !== null); return l.length ? Math.round(l.reduce((s, x) => s + x.rate!, 0) / l.length) : null; };
+	const band = (r: number | null) => (r === null ? 'none' : r >= 80 ? 'hi' : r >= 50 ? 'mid' : 'lo');
+	type Row = (typeof active)[number] & { rate: number | null };
 	const leaders = $derived(new Set(registry.d.smallGroups.map((g) => g.leader_id).filter((x): x is string => !!x)));
 	const byGroup = $derived.by(() => {
 		const rows: Row[] = active.map((x) => ({ ...x, rate: rateOf(x.p.id, x.s.registered ?? null, x.s.smallGroup) }));
 		const byName = (a: Row, b: Row) => a.p.name.localeCompare(b.p.name, 'ko');
-		const out: { community: string; groups: { name: string; xs: Row[]; rate: number }[] }[] = [];
+		const out: { community: string; groups: { name: string; xs: Row[]; rate: number | null }[] }[] = [];
 		const used = new Set<Row>();
 		const grp = (name: string, xs: Row[]) => {
 			xs.forEach((x) => used.add(x));
 			// 인도자를 맨 앞에, 나머지는 가나다순
-			return { name, xs: xs.sort((a, b) => Number(leaders.has(b.p.id)) - Number(leaders.has(a.p.id)) || byName(a, b)), rate: xs.length ? Math.round(xs.reduce((s, x) => s + x.rate, 0) / xs.length) : 0 };
+			return { name, xs: xs.sort((a, b) => Number(leaders.has(b.p.id)) - Number(leaders.has(a.p.id)) || byName(a, b)), rate: mean(xs) };
 		};
 		for (const c of registry.communities) {
 			const groups = registry.groupsIn(c.name).map((g) => grp(g.name, rows.filter((x) => x.s.community === c.name && x.s.smallGroup === g.name))).filter((g) => g.xs.length);
@@ -185,9 +187,9 @@
 {#each shown as c}
 	<h2 class="comm-h"><CommunityIcon name={c.community} />{c.community}</h2>
 	{#each c.groups as g}
-		<div class="card"><h3 style="margin:0 0 .5rem">{g.name} <span class="muted">({g.xs.length}명)</span> <small class="{band(g.rate)}">평균 출석률 {g.rate}%</small></h3>
+		<div class="card"><h3 style="margin:0 0 .5rem">{g.name} <span class="muted">({g.xs.length}명)</span> <small class="{band(g.rate)}">평균 출석률 {pct(g.rate)}</small></h3>
 			<div class="names">
-				{#each g.xs as { p, s, rate }}{@const lead = leaders.has(p.id)}<a href={hrefTo(`/${p.id}`)} class="nm {lead ? 'lead' : band(rate)}" title="{lead ? `${registry.tl} · ` : ''}올해 {registry.t2} 모임 출석률 {rate}%">{p.name}{s.title ? ` ${s.title}` : ''}<small>{lead ? `${registry.tl} · ` : ''}{rate}%</small></a>{/each}
+				{#each g.xs as { p, s, rate }}{@const lead = leaders.has(p.id)}<a href={hrefTo(`/${p.id}`)} class="nm {lead ? 'lead' : band(rate)}" title="{lead ? `${registry.tl} · ` : ''}올해 {registry.t2} 모임 출석률 {pct(rate)}">{p.name}{s.title ? ` ${s.title}` : ''}<small>{lead ? `${registry.tl} · ` : ''}{rate === null ? '-' : `${rate}%`}</small></a>{/each}
 			</div>
 		</div>
 	{/each}

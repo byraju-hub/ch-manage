@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 // 설치 마법사. 브라우저에서 /install/ 에 들어와 DB 정보, 교회 이름, 통합 로그인(raju-auth) 연결만 입력하면 설치가 끝난다.
 // 계정은 raju-auth 가 맡으므로 여기서 관리자 계정을 만들지 않는다. raju-auth 의 최고관리자가 처음 들어오면 교적 최고관리자다.
+// 설치 전에는 서버의 data/install-code.txt 에 적힌 확인 코드를 입력해야 시작할 수 있다(서버 파일을 만질 수 있는 사람만 설치하도록).
 // 설치가 끝나면 data/config.php 가 생기고, 그 뒤로 이 화면은 "이미 설치됨"만 보여준다.
 
 define('CM_ROOT', dirname(__DIR__));
@@ -88,8 +89,9 @@ if (is_file(CM_DATA . '/config.php')) {
         if (cm_ra_problem($pdo, $ra['prefix']) === '') {
             // 교적을 raju-auth 프로그램 목록에 등록(주소·버전)하고, 처음 한 번 교적의 가입 승인·정지·최고관리자를 사용 허가로 옮긴다.
             cm_ra_register($pdo, $ra['prefix'], $base);
-            cm_ra_link_accounts($pdo, $cfg['prefix'], $ra['prefix']);
             $done = $pdo->query("SELECT v FROM `{$cfg['prefix']}meta` WHERE k = 'raju_grants_copied'")->fetchColumn();
+            // raju-auth 에 없는 교적 계정을 만드는 것도 처음 한 번만 한다. (나중에 raju-auth 에서 지운 계정이 되살아나지 않게)
+            cm_ra_link_accounts($pdo, $cfg['prefix'], $ra['prefix'], $done === false);
             if ($done === false) {
                 cm_ra_copy_grants($pdo, $cfg['prefix'], $ra['prefix']);
                 $pdo->prepare("INSERT INTO `{$cfg['prefix']}meta` (k, v) VALUES ('raju_grants_copied', ?)")->execute([json_encode(date('c'))]);
@@ -119,6 +121,18 @@ $S = &$_SESSION['inst'];
 $S ??= ['step' => 1];
 $S['csrf'] ??= bin2hex(random_bytes(16));
 $error = '';
+
+/** 설치 확인 코드 파일. 없으면 만든다. (웹에서는 읽을 수 없는 data 폴더 안) */
+function install_code(): string
+{
+    $f = CM_DATA . '/install-code.txt';
+    $c = is_file($f) ? trim((string)@file_get_contents($f)) : '';
+    if (!preg_match('/^[a-f0-9]{12}$/', $c)) {
+        $c = bin2hex(random_bytes(6));
+        if (@file_put_contents($f, $c . "\n", LOCK_EX) === false) return '';
+    }
+    return $c;
+}
 
 function csrf_field(): string { global $S; return '<input type="hidden" name="csrf" value="' . h($S['csrf']) . '">'; }
 
@@ -162,7 +176,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $S['step'] = max(1, (int)$S['step'] - 1);
         } elseif ($act === 'check') {
             $blocked = array_filter(checks(), fn($c) => $c[3] && !$c[2]);
+            $code = install_code();
             if ($blocked) $error = '필수 항목을 먼저 해결해 주세요.';
+            elseif ($code === '') $error = '설치 확인 코드 파일(data/install-code.txt)을 만들지 못했어요. data 폴더의 쓰기 권한을 확인해 주세요.';
+            elseif (!hash_equals($code, strtolower(trim((string)($_POST['code'] ?? ''))))) $error = '설치 확인 코드가 맞지 않아요. 서버의 data/install-code.txt 에 적힌 글자를 그대로 적어 주세요.';
             else $S['step'] = 2;
         } elseif ($act === 'db') {
             $d = ['host' => trim((string)($_POST['host'] ?? '')), 'name' => trim((string)($_POST['name'] ?? '')), 'user' => trim((string)($_POST['user'] ?? '')), 'pass' => (string)($_POST['pass'] ?? '')];
@@ -224,6 +241,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         throw new RuntimeException('data/config.php 를 만들지 못했어요. data 폴더의 쓰기 권한을 확인해 주세요.');
                     }
                     @chmod(CM_DATA . '/config.php', 0600);
+                    @unlink(CM_DATA . '/install-code.txt');
                     cm_finalize_web();
                     $S['step'] = 5;
                 } catch (Throwable $e) {
@@ -251,6 +269,7 @@ $err = $error !== '' ? '<div class="err" role="alert">' . $error . '</div>' : ''
 
 // ===== 화면 =====
 if ($step === 1) {
+    install_code(); // 확인 코드 파일을 미리 만들어 둔다
     $rows = '';
     $blocked = false;
     foreach (checks() as [$label, $value, $okk, $must]) {
@@ -259,7 +278,9 @@ if ($step === 1) {
         $rows .= '<tr><td>' . h($label) . '</td><td class="' . $cls . '">' . h((string)$value) . ($okk ? ' ✓' : '') . '</td></tr>';
     }
     page('환경 점검', $err . '<h1>환경을 점검해요</h1><p class="sub">이 서버에서 프로그램이 동작할 수 있는지 확인합니다.</p><table class="chk">' . $rows . '</table>'
-        . '<form method="post">' . csrf_field() . '<input type="hidden" name="act" value="check"><div class="actions"><span></span><button class="btn p" type="submit"' . ($blocked ? ' disabled' : '') . '>다음: 데이터베이스</button></div></form>', 1);
+        . '<form method="post">' . csrf_field() . '<input type="hidden" name="act" value="check">'
+        . ($blocked ? '' : '<div class="row" style="margin-top:16px"><label for="code">설치 확인 코드</label><input id="code" type="text" name="code" autocomplete="off" spellcheck="false" autocapitalize="none" style="max-width:240px"><div class="hint">아무나 설치하지 못하게, 서버의 <b>data/install-code.txt</b> 파일(FTP 로 열기)에 적힌 12글자를 적어 주세요. 이 화면을 열면 파일이 만들어져요.</div></div>')
+        . '<div class="actions"><span></span><button class="btn p" type="submit"' . ($blocked ? ' disabled' : '') . '>다음: 데이터베이스</button></div></form>', 1);
 }
 
 if ($step === 2) {
@@ -281,7 +302,7 @@ if ($step === 3) {
         . '<div class="grid"><div class="row"><label for="unit1">큰 모임 이름</label><select id="unit1" name="unit1">' . $opts(UNIT1_OPTIONS, $c['unit1']) . '</select></div>'
         . '<div class="row"><label for="unit2">작은 모임 이름</label><select id="unit2" name="unit2">' . $opts(UNIT2_OPTIONS, $c['unit2']) . '</select></div></div>'
         . '<div class="hint">교인들이 속한 모임을 부르는 이름이에요. 화면 전체에 이 이름이 쓰이고, 나중에 바꿀 수도 있어요.</div>'
-        . '<div class="actions"><button class="btn" type="submit" name="act" value="back" formnovalidate>이전</button><button class="btn p" type="submit">다음: 관리자 계정</button></div></form>', 3);
+        . '<div class="actions"><button class="btn" type="submit" name="act" value="back" formnovalidate>이전</button><button class="btn p" type="submit">다음: 통합 로그인</button></div></form>', 3);
 }
 
 if ($step === 4) {

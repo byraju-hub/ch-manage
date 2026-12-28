@@ -418,7 +418,10 @@ function data_upload_dir(): string
     return $d;
 }
 
-/** 'data:image/png;base64,...' 를 검사해서 저장한다. @return string DATA/uploads 아래의 경로 */
+/**
+ * 'data:image/png;base64,...' 를 검사해서 저장한다. @return string DATA/uploads 아래의 경로
+ * 늘 새 이름으로 저장한다. 이전 그림은 저장(DB)이 확정된 뒤에 부른 쪽이 지운다. 저장이 취소되면 이전 그림이 그대로 남아 있어야 하기 때문이다.
+ */
 function data_save_image(string $dataUrl, string $relNoExt, int $maxBytes = 2_000_000): string
 {
     if (!preg_match('#^data:image/(png|jpeg|webp);base64,([A-Za-z0-9+/=\s]+)$#', $dataUrl, $m)) throw new SyncError('그림은 PNG·JPG·WEBP 만 올릴 수 있습니다.');
@@ -430,9 +433,8 @@ function data_save_image(string $dataUrl, string $relNoExt, int $maxBytes = 2_00
     if (!$info || ($info['mime'] ?? '') !== $mimeOk[$m[1]]) throw new SyncError('그림 파일이 올바르지 않습니다.');
     $ext = $m[1] === 'jpeg' ? 'jpg' : $m[1];
     $dir = data_upload_dir();
-    $rel = $relNoExt . '.' . $ext;
+    $rel = $relNoExt . '-' . bin2hex(random_bytes(4)) . '.' . $ext;
     @mkdir(dirname($dir . '/' . $rel), 0705, true);
-    foreach (['png', 'jpg', 'webp'] as $e) if ($e !== $ext) @unlink($dir . '/' . $relNoExt . '.' . $e); // 이전 형식 파일 정리
     if (file_put_contents($dir . '/' . $rel, $bin, LOCK_EX) === false) throw new SyncError('그림을 저장하지 못했습니다. data 폴더 권한을 확인해 주세요.');
     return $rel;
 }
@@ -441,7 +443,7 @@ function data_file_url(string $kind, ?string $rel, string $id = ''): ?string
 {
     if (!$rel) return null;
     $f = data_upload_dir() . '/' . $rel;
-    $v = is_file($f) ? filemtime($f) : 0;
+    $v = (is_file($f) ? filemtime($f) : 0) . substr(md5($rel), 0, 4); // 같은 초에 바꿔도 새 주소가 되도록
     return $kind === 'photo' ? "/files/photo/{$id}?v={$v}" : "/files/{$kind}?v={$v}";
 }
 
@@ -486,11 +488,12 @@ function data_write_site(string $id, array $set, array &$ctx): void
                 $val = $v[$f];
                 if (is_string($val) && str_starts_with($val, 'data:')) {
                     $new = data_save_image($val, $f, $f === 'favicon' ? 200_000 : 1_000_000);
-                    if ($cur[$col] && $cur[$col] !== $new) data_delete_file($cur[$col]);
+                    $ctx['made'][] = $new;
+                    if ($cur[$col]) $ctx['drop'][] = (string)$cur[$col];
                     $upd[$col] = $new;
                     $ctx['files']["site|1|{$f}"] = data_file_url($f, $new);
                 } elseif ($val === null || $val === '') {
-                    data_delete_file($cur[$col]);
+                    if ($cur[$col]) $ctx['drop'][] = (string)$cur[$col];
                     $upd[$col] = null;
                 } // 이미 있는 그림의 주소(/files/…)가 그대로 오면 바꾸지 않는다.
                 $v[$f] = null; // JSON 에는 그림을 넣지 않는다. (경로는 별도 열)
@@ -611,14 +614,16 @@ function data_apply(array $user, array $ops): array
     usort($upserts, fn($a, $b) => $lv($a) <=> $lv($b));
     usort($deletes, fn($a, $b) => $lv($b) <=> $lv($a));
 
-    $ctx = ['user' => $user, 'files' => []];
+    // made: 이번에 새로 만든 그림(취소되면 지움) · drop: 더는 쓰지 않는 그림(확정된 뒤 지움) · refresh: 서버가 값을 바꿔 저장해서 화면이 다시 받아야 함
+    $ctx = ['user' => $user, 'files' => [], 'made' => [], 'drop' => [], 'refresh' => false];
     $deferred = [];
     $pdo = db();
-    $prev = data_version();
     $pdo->beginTransaction();
+    $done = false;
     try {
+        $prev = data_lock();
         // 2) 지우기: 딸린 표부터
-        foreach ($deletes as $op) data_delete_row($specs[$op['t']], $op['t'], $op['id']);
+        foreach ($deletes as $op) data_delete_row($specs[$op['t']], $op['t'], $op['id'], $ctx);
         // 3) 저장: 먼저 만들어져야 하는 표부터. 같은 표 안에서 서로 가리키는 칸(상위 부서, 인도자 등)은 맨 뒤에 연결한다.
         foreach ($upserts as $op) data_upsert_row($specs[$op['t']], $op['t'], $op['id'], $op['set'], !empty($op['sample']), $ctx, $deferred);
         foreach ($deferred as [$spec, $name, $parts, $vals]) {
@@ -627,6 +632,7 @@ function data_apply(array $user, array $ops): array
         }
         if ($ops) q('UPDATE ' . t('meta') . " SET v = v + 1 WHERE k = 'data_version'");
         $pdo->commit();
+        $done = true;
     } catch (SyncError $e) {
         $pdo->rollBack();
         throw $e;
@@ -636,18 +642,29 @@ function data_apply(array $user, array $ops): array
         // 연결된 자료가 있어서 지울 수 없거나, 없는 자료를 가리키는 경우 등
         $why = str_contains($e->getMessage(), 'foreign key') ? '연결된 다른 자료 때문에 저장하지 못했습니다.' : (str_contains($e->getMessage(), 'Duplicate') ? '이미 같은 값이 있어 저장하지 못했습니다.' : '저장하지 못했습니다.');
         throw new SyncError($why);
+    } finally {
+        foreach ($done ? $ctx['drop'] : $ctx['made'] as $f) data_delete_file($f);
     }
-    return ['version' => data_version(), 'prev' => $prev, 'files' => $ctx['files']];
+    return ['version' => $prev + ($ops ? 1 : 0), 'prev' => $prev, 'files' => $ctx['files'], 'refresh' => $ctx['refresh']];
 }
 
-function data_delete_row(array $spec, string $name, string $id): void
+/**
+ * 자료를 바꾸는 거래를 한 줄로 세운다(자료 버전 줄을 잡아 둠). 거래 맨 앞에서 부른다.
+ * 두 사람이 동시에 저장해도 세대 번호가 겹치지 않고, 서로 기다리다 멈추는 일도 막는다. @return int 지금 자료 버전
+ */
+function data_lock(): int
+{
+    return (int)val('SELECT v FROM ' . t('meta') . " WHERE k = 'data_version' FOR UPDATE");
+}
+
+function data_delete_row(array $spec, string $name, string $id, array &$ctx): void
 {
     if (isset($spec['custom'])) throw new SyncError('이 설정은 지울 수 없습니다.', $name, $id);
     $parts = data_id_parts($spec, $id, $name);
     if (in_array($id, $spec['protect'] ?? [], true)) throw new SyncError('기본 항목은 지울 수 없습니다.', $name, $id);
     if ($name === 'people') {
         $old = val('SELECT photo FROM ' . t('people') . ' WHERE id = ?', [$id]);
-        data_delete_file($old);
+        if ($old) $ctx['drop'][] = (string)$old;
     }
     q('DELETE FROM ' . t($spec['table']) . ' WHERE ' . implode(' AND ', array_map(fn($c) => "`{$c}` = ?", array_keys($parts))), array_values($parts));
 }
@@ -683,6 +700,15 @@ function data_upsert_row(array $spec, string $name, string $id, array $set, bool
         }
         if ($sample && !empty($spec['sample'])) $vals['is_sample'] = 1;
     }
+    // 세대 번호(H-001): 다른 사람이 같은 번호를 먼저 썼으면 새 세대에는 다음 번호를 주고, 있던 세대는 번호를 그대로 둔다.
+    if ($name === 'households' && preg_match('/^H-\d+$/', (string)($vals['no'] ?? '')) && val('SELECT 1 FROM ' . t('households') . ' WHERE no = ? AND id <> ?', [$vals['no'], $id])) {
+        if ($exists) unset($vals['no']);
+        else {
+            $n = (int)val('SELECT MAX(CAST(SUBSTRING(no, 3) AS UNSIGNED)) FROM ' . t('households') . " WHERE no REGEXP '^H-[0-9]+$'");
+            $vals['no'] = sprintf('H-%03d', $n + 1);
+        }
+        $ctx['refresh'] = true;
+    }
     // 서로 가리키는 칸은 뒤로 미룬다.
     $later = [];
     foreach ($spec['deferred'] ?? [] as $dc) if (array_key_exists($dc, $vals)) { $later[$dc] = $vals[$dc]; unset($vals[$dc]); }
@@ -700,7 +726,8 @@ function data_upsert_row(array $spec, string $name, string $id, array $set, bool
 function data_photo_value(string $personId, mixed $v, array &$ctx, string $name): mixed
 {
     if ($v === null || $v === '') {
-        data_delete_file(val('SELECT photo FROM ' . t('people') . ' WHERE id = ?', [$personId]));
+        $old = val('SELECT photo FROM ' . t('people') . ' WHERE id = ?', [$personId]);
+        if ($old) $ctx['drop'][] = (string)$old;
         return null;
     }
     if (is_string($v) && str_starts_with($v, 'data:')) {
@@ -709,9 +736,64 @@ function data_photo_value(string $personId, mixed $v, array &$ctx, string $name)
         } catch (SyncError $e) {
             throw new SyncError($e->getMessage(), $name, $personId);
         }
+        $ctx['made'][] = $rel;
+        $old = val('SELECT photo FROM ' . t('people') . ' WHERE id = ?', [$personId]);
+        if ($old) $ctx['drop'][] = (string)$old;
         $ctx['files']["people|{$personId}|photo"] = data_file_url('photo', $rel, strtolower($personId));
         return $rel;
     }
     // 새로 만드는 교인이 주소 형태의 값을 보내면 무시(DB 의 값을 그대로 둠)
     return val('SELECT photo FROM ' . t('people') . ' WHERE id = ?', [$personId]);
+}
+
+// ===================================================== 이력에서 '지금 값' 계산 (화면의 derive.ts 와 같은 규칙) =====================================================
+
+/** 지금의 재적 상태를 정하는 기록. 규칙은 derive.ts 의 latestStatus 참고. @param list<array{kind:string, event_date:?string}> $events 입력 순서대로 */
+function status_latest(array $events): ?array
+{
+    $isReg = fn(array $e) => $e['kind'] === '등록' || $e['kind'] === '전입';
+    $firstReg = -1;
+    foreach ($events as $i => $e) if ($isReg($e)) { $firstReg = $i; break; }
+    $best = null;
+    $bestKey = $seen = '';
+    foreach ($events as $i => $e) {
+        $date = (string)($e['event_date'] ?? '');
+        $key = $date;
+        if ($key === '' && !$isReg($e)) $key = $firstReg > $i ? data_later($seen, (string)($events[$firstReg]['event_date'] ?? '')) . '~' : $seen;
+        $seen = data_later($seen, $date);
+        if ($best === null || strcmp($key, $bestKey) >= 0) { $best = $e; $bestKey = $key; }
+    }
+    return $best;
+}
+
+function data_later(string $a, string $b): string { return strcmp($a, $b) >= 0 ? $a : $b; }
+
+/** 한 사람이 지금 맡은 직분들(직분마다 하나). 규칙은 derive.ts 의 liveOffices 참고. @param list<array{office:string, rank_status:string, start_date:?string, end_date:?string}> $terms 입력 순서대로 */
+function office_live(array $terms): array
+{
+    $retired = ['은퇴', '원로', '명예'];
+    $serving = ['시무', '서리'];
+    $by = [];
+    foreach ($terms as $t) if ($t['end_date'] === null || $t['rank_status'] === '사임') $by[$t['office']][] = $t;
+    $out = [];
+    foreach ($by as $list) {
+        $best = null;
+        $bestKey = $seen = '';
+        $wasRetired = false;
+        foreach ($list as $i => $t) {
+            $date = (string)($t['start_date'] ?? '');
+            $isRetired = in_array($t['rank_status'], $retired, true);
+            $key = $date;
+            if ($key === '' && $isRetired) {
+                $key = $seen;
+                foreach (array_slice($list, $i + 1) as $x) if (in_array($x['rank_status'], $serving, true)) $key = data_later($key, (string)($x['start_date'] ?? ''));
+                $key .= '~';
+            } elseif ($key === '' && !(in_array($t['rank_status'], $serving, true) && $wasRetired)) $key = $seen;
+            $seen = data_later($seen, $date);
+            if ($isRetired) $wasRetired = true;
+            if ($best === null || strcmp($key, $bestKey) >= 0) { $best = $t; $bestKey = $key; }
+        }
+        if ($best['rank_status'] !== '사임') $out[] = $best;
+    }
+    return $out;
 }

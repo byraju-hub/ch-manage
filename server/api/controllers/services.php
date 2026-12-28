@@ -106,6 +106,7 @@ route('POST', '/sms/send', function () {
     }
     $today = (int)val('SELECT COALESCE(SUM(sent_count), 0) FROM ' . t('sms_log') . ' WHERE sent_at >= CURDATE()');
     if ($today + count($msgs) > SMS_DAILY_LIMIT) json_fail('limit', '하루에 보낼 수 있는 문자 수(' . number_format(SMS_DAILY_LIMIT) . '건)를 넘습니다. 내일 다시 보내 주세요.', 429);
+    session_write_close();
     try {
         $res = sms_send(integ_get('sms'), $msgs, $subject);
     } catch (Throwable $e) {
@@ -158,9 +159,9 @@ function sniff_media(string $bin): ?string
     if (str_starts_with($h, 'ID3') || (strlen($h) > 1 && ord($h[0]) === 0xFF && (ord($h[1]) & 0xE0) === 0xE0)) return 'audio/mp3';
     if (substr($h, 4, 4) === 'ftyp') return 'audio/mp4';
     if (str_starts_with($h, 'OggS')) return 'audio/ogg';
-    if (str_starts_with($h, "Eß£")) return 'audio/webm';
+    if (str_starts_with($h, "\x1A\x45\xDF\xA3")) return 'audio/webm';
     if (str_starts_with($h, 'fLaC')) return 'audio/flac';
-    if ($bin !== '' && !str_contains(substr($bin, 0, 4096), " ") && mb_check_encoding($bin, 'UTF-8')) return 'text/plain';
+    if ($bin !== '' && !str_contains(substr($bin, 0, 4096), "\0") && mb_check_encoding($bin, 'UTF-8')) return 'text/plain';
     return null;
 }
 
@@ -174,6 +175,7 @@ function require_ai(): void
 route('POST', '/card-scan', function () {
     $u = require_perm('edit');
     require_ai();
+    session_write_close(); // 분석이 끝날 때까지 다른 화면이 멈추지 않게
     $bin = tmp_take($u, (string)(body()['id'] ?? ''));
     $info = @getimagesizefromstring($bin);
     $mime = ['image/jpeg' => 'image/jpeg', 'image/png' => 'image/png', 'image/webp' => 'image/webp'][$info['mime'] ?? ''] ?? null;
@@ -197,6 +199,7 @@ route('POST', '/visit-analyze', function () {
     if (!perms_of($u)['edit']) json_fail('forbidden', '이 작업을 할 권한이 없습니다.', 403);
     require_ai();
     $b = body();
+    session_write_close(); // 분석이 끝날 때까지 다른 화면이 멈추지 않게
     $bin = tmp_take($u, (string)($b['id'] ?? ''));
     if ($bin === '') json_fail('invalid', '빈 파일입니다.', 422);
     $ext = strtolower(pathinfo((string)($b['name'] ?? ''), PATHINFO_EXTENSION));
@@ -299,14 +302,13 @@ route('POST', '/retention/config', function () {
 /** 지금 바로 정리. 정리 직전 자료를 서버에 한 번 보관한다. */
 route('POST', '/retention/run', function () {
     require_super();
-    $c = retention_cfg();
-    $ids = retention_due($c['years']);
-    if ($ids && backup_zlib_ok()) {
-        try { backup_create(backup_dir() . '/' . backup_name('pre'), '개인정보 정리 직전 보관'); backup_prune('pre', 3); } catch (Throwable $e) { json_fail('backup_failed', '정리 전에 백업을 만들지 못해 중단했습니다. ' . $e->getMessage(), 500); }
+    session_write_close();
+    try {
+        $r = retention_run(retention_cfg());
+    } catch (Throwable $e) {
+        cm_log('error', 'retention run: ' . $e->getMessage());
+        json_fail('retention_failed', '정리 직전 자료를 보관하지 못했거나 정리하는 중 문제가 생겨 멈췄습니다. ' . $e->getMessage(), 500);
     }
-    $n = retention_purge($ids);
-    $logs = retention_purge_logs($c['logYears']);
-    meta_set('retention_result', json_encode(['at' => date('Y-m-d H:i:s'), 'people' => $n, 'logs' => $logs], JSON_UNESCAPED_UNICODE));
-    audit('개인정보 정리', '', ['people' => $n, 'logs' => $logs]);
+    audit('개인정보 정리', '', $r);
     json_out(retention_payload());
 });

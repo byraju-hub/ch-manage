@@ -95,7 +95,9 @@ function dm_photo_to_cm(array $it): void
     } catch (SyncError $e) {
         throw new RuntimeException($e->getMessage());
     }
+    $old = val('SELECT photo FROM ' . t('people') . ' WHERE id = ?', [$it['personId']]);
     q('UPDATE ' . t('people') . ' SET photo = ? WHERE id = ?', [$rel, $it['personId']]);
+    if ($old && $old !== $rel) data_delete_file((string)$old);
 }
 
 // ---------------------------------------------------------------- 부서·학년(승급)
